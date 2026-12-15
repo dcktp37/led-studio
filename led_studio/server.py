@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 
-VERSION = "0.1.0-alpha.1"
+VERSION = "0.1.0-alpha.2"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")

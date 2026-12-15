@@ -64,7 +64,6 @@ board.style.width=w+'px';board.style.height=h+'px';board.style.margin=Math.max(0
 let density=Math.min(2,window.devicePixelRatio||1,4096/Math.max(w,h))
 if(canvas.width!==Math.round(w*density)||canvas.height!==Math.round(h*density)){canvas.width=Math.round(w*density);canvas.height=Math.round(h*density)}
 draw()}
-new ResizeObserver(fit).observe(stage)
 function scaleView(delta){let q=zoom;zoom=clamp(zoom+delta,1,4);let x=(stage.scrollLeft+stage.clientWidth/2)/q,y=(stage.scrollTop+stage.clientHeight/2)/q;layoutTools();stage.scrollLeft=x*zoom-stage.clientWidth/2;stage.scrollTop=y*zoom-stage.clientHeight/2}
 function linePoint(path,frac){
 let lengths=path.slice(1).map((v,k)=>dist(v,path[k])),r=frac*lengths.reduce((a,b)=>a+b,0)

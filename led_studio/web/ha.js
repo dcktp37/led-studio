@@ -147,6 +147,8 @@ async function startStudio(){
         script.src='./'+name+'.js';document.body.append(script)
       })
     }
+    // Observe only after the first render has initialized all device paths and effects.
+    new ResizeObserver(fit).observe(stage)
     await scan()
   }catch(e){reportError('LED Studio could not start. '+e.message+' · Reload the app or check the Supervisor log.')}
 }

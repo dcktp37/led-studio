@@ -1,5 +1,5 @@
 name: LED Studio
-version: "0.1.0-alpha.1"
+version: "0.1.0-alpha.2"
 slug: led_studio
 description: Arrange Home Assistant lights, design scenes and apply colors from a shared canvas.
 url: https://github.com/dcktp37/led-studio

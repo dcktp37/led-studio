@@ -2,7 +2,7 @@
 
 A touch-friendly Home Assistant app for arranging lights on a shared canvas. Start with a blank grid or a room photo. Drag fixtures into position, design a palette, preview motion and send a single frame to linked Home Assistant lights.
 
-**0.1.0-alpha.1** is an early test build. Preview mode is enabled on first start. Light discovery uses Home Assistant, so existing integrations can stay in place. No vendor account or separate MQTT broker is required by this app.
+**0.1.0-alpha.2** is an early test build. Preview mode is enabled on first start. Light discovery uses Home Assistant, so existing integrations can stay in place. No vendor account or separate MQTT broker is required by this app.
 
 [![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdcktp37%2Fled-studio)
 

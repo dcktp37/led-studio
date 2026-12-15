@@ -20,7 +20,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     page = browser.new_page(viewport={"width":390,"height":844}, has_touch=True, is_mobile=True)
     errors = []
     page.set_default_timeout(4000)
-    page.on("pageerror", lambda e: (errors.append(str(e)),print("Page error", e)))
+    page.on("pageerror", lambda e: (errors.append(str(e)),print("Page error", e.stack)))
     page.goto("http://127.0.0.1:%d/" % http.server_port)
     page.wait_for_selector("#saved:has-text('5 found')")
     page.click("#clear")
