@@ -1,0 +1,89 @@
+// Exercise actual editor startup, storage and service payloads without a browser.
+const fs = require('node:fs')
+const vm = require('node:vm')
+const assert = require('node:assert/strict')
+
+let workspace = {rev:0,data:{},preview:true}, calls=[]
+function editor(){
+  const elements = new Map()
+  const noop = ()=>{}
+  const make = ()=>({
+    style:{setProperty:noop},classList:{toggle:noop},clientWidth:360,clientHeight:220,
+    querySelector:()=>({classList:{toggle:noop}}),querySelectorAll:()=>[],
+    getContext:()=>({createImageData:()=>({})}),parentNode:{},addEventListener:noop,
+    showModal(){this.open=true}, close(){this.open=false},select:noop
+  })
+  const get = id=>{
+    if(!elements.has(id))elements.set(id,make())
+    return elements.get(id)
+  }
+  const document = {
+    getElementById:get,createElement:make,querySelectorAll:()=>[],addEventListener:noop,
+    body:{append(script){load(script.src);script.onload()}}
+  }
+  const send = async (path,opts)=>{
+    const payload = opts.body && JSON.parse(opts.body)
+    assert.equal(opts.headers['X-LED-Studio'],'1')
+    let result
+    switch(path){
+      case './api/workspace':
+        if(payload){
+          assert.equal(payload.rev,workspace.rev)
+          workspace.data=payload.data
+          workspace.rev++
+        }
+        result=structuredClone(workspace)
+        break
+      case './api/lights':
+        result=[{entity:'light.wall',name:'Wall <test>',mode:'rgb',available:true}]
+        break
+      case './api/apply':
+        calls.push(payload)
+        result={results:[{entity:'light.wall',accepted:true}]}
+        break
+      default:throw Error('Unexpected request')
+    }
+    return {ok:true,json:async()=>result}
+  }
+  const ctx = vm.createContext({window:{addEventListener:noop,scrollTo:noop},document,
+    console,structuredClone,matchMedia:()=>({matches:true}),ResizeObserver:class{observe(){}},
+    requestAnimationFrame:()=>1,setTimeout:noop,clearTimeout:noop,AbortSignal,fetch:send})
+  const run = src=>vm.runInContext(src,ctx)
+  const load = src=>run(fs.readFileSync('led_studio/web/'+src,'utf8'))
+  return {run,get,start:()=>load('ha.js')}
+}
+;(async()=>{
+  let app=editor()
+  await app.start()
+  assert.equal(app.run('latestError'),'')
+  assert.equal(app.run('directory.length'),1)
+  app.run('clearCanvas();imports()')
+  app.get('rows').querySelectorAll=()=>[{checked:true,value:'0'}]
+  app.get('addSelected').onclick()
+  await app.run('flushWorkspace()')
+  assert.match(app.get('members').innerHTML,/Wall &lt;test&gt;/)
+  app.run('confirmFrame()')
+  assert.match(app.get('modal').innerHTML,/Preview only/)
+  assert.equal(calls.length,0)
+  app.run('saveDialog()')
+  app.get('name').value='Test scene'
+  app.get('saveForm').onsubmit({preventDefault(){}})
+  await app.run('flushWorkspace()')
+  workspace.preview=false
+  app=editor()
+  await app.start()
+  assert.equal(app.run('latestError'),'')
+  assert.equal(app.run('scenes[0].name'),'Test scene')
+  assert.equal(app.run('state.lights.length'),1)
+  app.run("go('Devices');go('Scenes');loadScene(0);confirmFrame()")
+  assert.equal(calls.length,0)
+  await app.get('sendNow').onclick()
+  assert.equal(calls.length,1)
+  const [target] = calls[0].targets
+  assert.equal(target.entity,'light.wall')
+  assert.equal(target.level,82)
+  assert.equal(target.rgb.length,3)
+  app.run("state.native={id:1,name:'<example>'};transport()")
+  assert.match(app.get('transport').innerHTML,/&lt;example&gt;/)
+  console.log('Passed editor initialization, import, preview guard, reload, scene recall and confirmed output')
+})().catch(e=>{console.error(e);process.exitCode=1})

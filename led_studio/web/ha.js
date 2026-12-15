@@ -126,7 +126,7 @@ function confirmFrame(){
     targets.push({entity,level:Math.round(o.v),rgb:rgb(o.c),kelvin:o.k||3500})
   })
   if(!targets.length)return imports()
-  modal('Apply one frame','<p>Send the captured frame once. Off lights and zero brightness will turn off. Demo lights are skipped. Each linked entity gets one color.</p><div id="review">'+targets.map(t=>'<div class="line"><small>'+esc(t.entity)+'</small><strong style="color:'+hex(t.rgb)+'">'+(t.level?t.level+'%':'Off')+'</strong></div>').join('')+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="sendNow" class="primary">Apply to '+targets.length+' lights</button></div>')
+  modal('Apply one frame','<p>Send the captured frame once. Off lights and zero brightness will turn off. Demo lights are skipped. Each linked entity gets one color.</p><div id="review">'+targets.map(t=>'<div class="line"><small>'+esc(t.entity)+'</small><strong style="color:'+hex(t.rgb)+'">'+(t.level?t.level+'%':'Off')+'</strong></div>').join('')+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="sendNow" class="primary">Apply to '+targets.length+' light'+(targets.length===1?'':'s')+'</button></div>')
   elem('sendNow').onclick=async()=>{
     busy=true;closeModal();updateStatus()
     try{

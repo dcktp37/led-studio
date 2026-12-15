@@ -13,6 +13,7 @@ jobs:
           python3 -m unittest discover -s tests -v
           cat led_studio/web/{ha,studio,layout,devices,effects,wled}.js | node --check
           node tests/effects.test.cjs
+          node tests/editor.test.cjs
       - name: Build the HAOS app
         run: docker build --tag led-studio:test led_studio
       - name: Smoke test the running container

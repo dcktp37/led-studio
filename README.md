@@ -32,6 +32,7 @@ The server uses Python's standard library. UI assets are included. No frontend p
 ```sh
 python3 -m unittest discover -s tests -v
 node tests/effects.test.cjs
+node tests/editor.test.cjs
 docker build -t led-studio:test led_studio
 ```
 

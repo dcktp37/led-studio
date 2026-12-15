@@ -136,7 +136,7 @@ let m=state.motion,el=$('transport')
 el.hidden=!m
 if(!m){el.replaceChildren();return}
 let action=m.paused?'Play':'Pause'
-el.innerHTML='<button class="runner" aria-label="'+action+'" title="'+action+'" onclick="pauseField()">'+icon(action.toLowerCase())+'</button><b>'+currentTitle()+'</b><div class="pace">Speed '+range('speed',Math.round(m.speed*100),10,300)+'<output id="mult">'+m.speed.toFixed(1)+'×</output></div><div class="more">'+btn('reverse','Reverse motion','reverseMotion()')+btn(m.opacity?'eye':'hide','Toggle effect background','toggleField()')+btn('Studio','Animation settings','animationDialog()')+'</div>'
+el.innerHTML='<button class="runner" aria-label="'+action+'" title="'+action+'" onclick="pauseField()">'+icon(action.toLowerCase())+'</button><b>'+esc(currentTitle())+'</b><div class="pace">Speed '+range('speed',Math.round(m.speed*100),10,300)+'<output id="mult">'+m.speed.toFixed(1)+'×</output></div><div class="more">'+btn('reverse','Reverse motion','reverseMotion()')+btn(m.opacity?'eye':'hide','Toggle effect background','toggleField()')+btn('Studio','Animation settings','animationDialog()')+'</div>'
 el.querySelector('.more button').classList.toggle('lit',m.reverse)
 $('speed').step='10'
 bind('speed',v=>{m.speed=v/100;$('mult').textContent=m.speed.toFixed(1)+'×'})}
