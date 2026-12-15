@@ -34,6 +34,9 @@ function editor(){
         }
         result=structuredClone(workspace)
         break
+      case './api/playback':
+        result={active:false,tracks:[]}
+        break
       case './api/lights':
         result=[{entity:'light.wall',name:'Wall <test>',mode:'rgb',available:true}]
         break
@@ -83,6 +86,12 @@ function editor(){
   assert.equal(target.entity,'light.wall')
   assert.equal(target.level,82)
   assert.equal(target.rgb.length,3)
+  const cycle = app.run("sampleCycle([{entity:'light.wall',mode:'rgb',interval_ms:500,i:0}],30)")
+  assert.equal(cycle.period_ms,8500)
+  assert.equal(cycle.targets[0].frames.length,256)
+  assert.deepEqual(Array.from(cycle.targets[0].frames[0]),target.rgb)
+  assert.notDeepEqual(cycle.targets[0].frames[0],cycle.targets[0].frames[128])
+  assert.equal(app.run("state.motion.phase"),0)
   app.run("state.native={id:1,name:'<example>'};transport()")
   assert.match(app.get('transport').innerHTML,/&lt;example&gt;/)
   console.log('Passed editor initialization, import, preview guard, reload, scene recall and confirmed output')

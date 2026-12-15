@@ -1,6 +1,7 @@
 """Optional mobile browser test using local Chromium, Playwright and a fake HA instance."""
 import os
 import sys
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -43,10 +44,30 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     page.click("#modal .secondary")
     page.wait_for_selector("#logLines:has-text('service_accepted')")
     page.click("#modal .icon")
+    page.click("#stream")
+    assert page.is_disabled("#playNow")
+    page.locator("#rateList select").select_option("500")
+    page.click("#playNow")
+    page.wait_for_selector("#playStatus")
+    page.close()
+    previous = len(ha.calls)
+    time.sleep(1.25)
+    assert len(ha.calls)>previous, "No commands after closing the UI"
+    page = browser.new_page(viewport={"width":390,"height":844}, has_touch=True, is_mobile=True)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.set_default_timeout(5000)
+    page.goto("http://127.0.0.1:%d/" % http.server_port)
+    page.wait_for_selector("#playStatus")
+    page.click("#playing")
+    page.wait_for_selector("#playStats:has-text('light.wall')")
+    page.click("#modal .icon")
+    page.click("#stopStream")
+    page.wait_for_selector("#playStatus",state="hidden")
+    assert not http.studio.playback_status()["active"]
     page.click("nav button:text('Scenes')")
     page.wait_for_selector("#other:has-text('Test scene')")
     assert not errors, errors
     browser.close()
     http.shutdown()
     http.server_close()
-    print("Passed mobile discovery, linking, save, reload, frame apply, logs and scenes")
+    print("Passed mobile discovery, linking, save, reload, frame apply, logs, background playback after closing tab, reconnect, stop and scenes")

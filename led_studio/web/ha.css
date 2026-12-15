@@ -10,3 +10,14 @@
 #review small{overflow-wrap:anywhere}
 #rows{max-height:40dvh;overflow:auto}
 @media(max-width:650px){#saved{order:5;flex-basis:100%}#haRow{gap:5px}#haRow button{font-size:13px;padding:0 8px}}
+#playStatus{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-top:12px;border:1px solid #326757;background:#172e29;border-radius:15px;padding:8px 10px}
+#playing{text-align:left;justify-content:flex-start;line-height:1.45;color:#9ef3cf;flex:1}
+#playing:before{content:'';flex:none;width:9px;height:9px;border-radius:50%;background:#72edb3;box-shadow:0 0 12px #66e398a0}
+#stopStream{min-height:40px;padding:0 12px}
+#playStats{font:13px/1.6 monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#rateList{max-height:36dvh;overflow:auto}
+.rateRow{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:10px 0}
+.rateRow span{overflow-wrap:anywhere;min-width:0}
+.rateRow select{width:135px;flex:none;font-size:14px;padding:8px}
+#review select{margin-bottom:12px}
+@media(max-width:650px){#haRow #haLights{flex:1}#haRow #stream,#haRow #applyNow{flex:1 1 43%}#haRow #applyNow{order:4}#haRow #saved{font-size:12px}#haRow button{min-height:40px}}

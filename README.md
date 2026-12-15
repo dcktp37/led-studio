@@ -1,8 +1,8 @@
 # LED Studio
 
-A touch-friendly Home Assistant app for arranging lights on a shared canvas. Start with a blank grid or a room photo. Drag fixtures into position, design a palette, preview motion and send a single frame to linked Home Assistant lights.
+A touch-friendly Home Assistant app for arranging lights on a shared canvas. Start with a blank grid or a room photo. Drag fixtures into position, design a palette, preview motion and run an animated scene on selected Home Assistant lights after you close the editor.
 
-**0.1.0-alpha.2** is an early test build. Preview mode is enabled on first start. Light discovery uses Home Assistant, so existing integrations can stay in place. No vendor account or separate MQTT broker is required by this app.
+**0.1.0-alpha.3** is an early test build. Preview mode is enabled on first start. Light discovery uses Home Assistant, so existing integrations can stay in place. No vendor account or separate MQTT broker is required by this app.
 
 [![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdcktp37%2Fled-studio)
 
@@ -20,10 +20,11 @@ See [first run and troubleshooting](led_studio/DOCS.md) for linking devices, tes
 - Discover available and unavailable `light.*` entities. Choose the preferred integration per physical fixture.
 - Configure bulbs, strips, bars and three- or four-sided TV backlights. Preview LED counts, direction and simulated zones.
 - Save layouts, device profiles and scenes in the app. Photos stay in the browser.
-- Preview animations locally. **Apply frame** sends one command per linked entity, respecting its reported color, white, dimming or power capabilities.
+- Use **Play on lights** for a 30-second test or a longer run. Select a rate for each local color or tunable white entity. Review latency, accepted calls and skipped updates from the playback banner. Lights default to Skip.
+- Choose **Apply frame** to send a single snapshot or trigger an effect exposed by a light. This works independently of the background player.
 - Import WLED preset files, preview supported effects and export an approximate native command. Direct slot recall requires a reachable controller and browser permission.
 
-Continuous hardware animation, automatic duplicate merging, native HA scene creation, per-pixel hardware output and automatic WLED preset writes are outside this alpha.
+Automatic duplicate merging, native HA scene creation, per-pixel hardware output and automatic WLED preset writes are outside this alpha.
 
 ## Development
 

@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 
-VERSION = "0.1.0-alpha.2"
+VERSION = "0.1.0-alpha.3"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")
@@ -65,7 +65,12 @@ def parse_light(row):
         return value if type(value) is int and 1000 <= value <= 20000 else fallback
     low = temperature("min_color_temp_kelvin", 2700)
     high = temperature("max_color_temp_kelvin", 6500)
-    return dict(entity=key, name=str(a.get("friendly_name") or key)[:100],
+    flags = a.get("supported_features", 0)
+    flags = flags if type(flags) is int else 0
+    effects = a.get("effect_list")
+    effects = [v for v in effects if isinstance(v, str) and 0 < len(v) <= 150] if (
+        flags & 4 and isinstance(effects, list)) else []
+    return dict(transition=bool(flags & 32), effects=effects, entity=key, name=str(a.get("friendly_name") or key)[:100],
                 mode=kind, available=row.get("state") in ("on", "off"),
                 on=row.get("state") == "on", minK=min(low, high), maxK=max(low, high))
 
@@ -79,6 +84,11 @@ def command(source, device):
         return "turn_off", target
     if device["mode"] != "binary":
         target["brightness_pct"] = level
+    if "effect" in source:
+        if source["effect"] not in device["effects"]:
+            raise Problem(400, "Unsupported device effect")
+        target["effect"] = source["effect"]
+        return "turn_on", target
     if device["mode"] == "rgb":
         color = source.get("rgb")
         if not isinstance(color, list) or len(color) != 3:
@@ -111,6 +121,140 @@ def core(path, payload=None):
         conn.close()
 
 
+# The browser samples one periodic cycle using the same renderer as the canvas.
+# One worker per light allows slow integrations to miss ticks without queuing work.
+INTERVALS = (500, 1000, 2000, 5000, 15000, 30000)
+DURATIONS = (30, 300, 900, 3600, 0)
+SAMPLES = 256
+
+
+def compile_tracks(body, devices):
+    period = integer(body.get("period_ms"), 2800, 85000) / 1000
+    duration = integer(body.get("duration"), 0, 3600)
+    targets = body.get("targets")
+    if duration not in DURATIONS or not isinstance(targets, list) or not 1 <= len(targets) <= 8:
+        raise Problem(400, "Choose a playback timer and 1 to 8 lights")
+    tracks = {}
+    for item in targets:
+        if not isinstance(item, dict):
+            raise Problem(400, "Invalid track")
+        key = item.get("entity")
+        if not isinstance(key, str) or key not in devices or key in tracks:
+            raise Problem(400, "Unknown or duplicate light")
+        device = devices[key]
+        if not device["available"] or device["mode"] not in ("rgb", "white"):
+            raise Problem(409, "Light unavailable or incompatible. Refresh discovery.")
+        interval = integer(item.get("interval_ms"), 500, 30000)
+        frames = item.get("frames")
+        if interval not in INTERVALS or not isinstance(frames, list) or len(frames) != SAMPLES:
+            raise Problem(400, "Invalid sampling rate or cycle")
+        level = integer(item.get("level"), 1, 100)
+        field = "rgb" if device["mode"] == "rgb" else "kelvin"
+        commands = []
+        for frame in frames:
+            _, params = command({"level": level, field: frame}, device)
+            if device["transition"]:
+                params["transition"] = min(5, interval / 1000)
+            commands.append(params)
+        tracks[key] = (interval / 1000, commands)
+    if sum(1 / t[0] for t in tracks.values()) > 6.000001:
+        raise Problem(400, "Reduce update rates to a combined 6 commands per second or less")
+    return period, duration, tracks
+
+
+class Playback:
+    def __init__(self, ha, period, duration, tracks):
+        self.ha = ha
+        self.period = period
+        self.duration = duration
+        self.tracks = tracks
+        self.lock = threading.Lock()
+        self.cancel = threading.Event()
+        self.start_time = time.monotonic()
+        self.ended = None
+        self.remaining = len(tracks)
+        self.stats = {key: dict(entity=key, interval_ms=round(interval * 1000),
+                                accepted=0, failed=0, skipped=0, unchanged=0,
+                                latency_ms=None, state="playing")
+                      for key, (interval, _) in tracks.items()}
+
+    def start(self):
+        event(logging.INFO, "playback_started", lights=len(self.tracks),
+              duration_s=self.duration, period_s=self.period)
+        for key in self.tracks:
+            threading.Thread(target=self.worker, args=(key,), daemon=True).start()
+
+    def status(self):
+        with self.lock:
+            elapsed = (self.ended or time.monotonic()) - self.start_time
+            rows = [dict(v, hz=round(v["accepted"] / max(elapsed, 1), 2))
+                    for v in self.stats.values()]
+            return dict(active=self.ended is None, stopping=self.cancel.is_set() and self.ended is None,
+                        elapsed=round(elapsed), duration=self.duration, tracks=rows)
+
+    def worker(self, key):
+        interval, frames = self.tracks[key]
+        row = self.stats[key]
+        previous = None
+        failures = 0
+        due = self.start_time
+        reason = "finished"
+        try:
+            while not self.cancel.is_set():
+                deadline = self.start_time + self.duration if self.duration else float("inf")
+                if self.cancel.wait(max(0, min(deadline, due) - time.monotonic())):
+                    break
+                now = time.monotonic()
+                if now >= deadline or self.cancel.is_set():
+                    break
+                index = int(((now - self.start_time) % self.period) / self.period * SAMPLES)
+                params = frames[min(index, SAMPLES - 1)]
+                due = now + interval
+                if params == previous:
+                    with self.lock:
+                        row["unchanged"] += 1
+                    continue
+                try:
+                    self.ha("services/light/turn_on", params)
+                except Problem as exc:
+                    failures += 1
+                    with self.lock:
+                        row["failed"] += 1
+                    event(logging.WARNING, "playback_error", entity=key, reason=exc.msg,
+                          consecutive=failures)
+                    if failures >= 3:
+                        reason = "failed"
+                        break
+                    due = time.monotonic() + max(interval, 2 ** failures)
+                    continue
+                previous, failures = params, 0
+                end = time.monotonic()
+                skipped = 0
+                if end >= due:
+                    skipped = int((end - due) // interval) + 1
+                    due += skipped * interval
+                ms = round((end - now) * 1000)
+                with self.lock:
+                    row["accepted"] += 1
+                    row["skipped"] += skipped
+                    row["latency_ms"] = ms
+                if row["accepted"] == 1 or row["accepted"] % 30 == 0:
+                    event(logging.DEBUG, "playback_sample", entity=key, latency_ms=ms,
+                          accepted=row["accepted"], skipped=row["skipped"])
+        except Exception as exc:
+            reason = "failed"
+            event(logging.ERROR, "playback_failure", entity=key, reason=type(exc).__name__)
+        finally:
+            with self.lock:
+                row["state"] = "stopped" if self.cancel.is_set() else reason
+                self.remaining -= 1
+                if not self.remaining:
+                    self.ended = time.monotonic()
+                    event(logging.INFO, "playback_ended", elapsed_s=round(self.ended - self.start_time),
+                          accepted=sum(v["accepted"] for v in self.stats.values()),
+                          failed=sum(v["failed"] for v in self.stats.values()))
+
+
 class Studio:
     def __init__(self, directory, ha=core):
         self.ha = ha
@@ -124,6 +268,7 @@ class Studio:
         self.file = directory / "studio.sqlite"
         self.lock = threading.Lock()
         self.applying = threading.Lock()
+        self.player = None
         self.last = -100
         self.last_scan = None
         self.count = 0
@@ -171,6 +316,36 @@ class Studio:
               ms=round((time.monotonic()-start)*1000))
         return sorted(lights, key=lambda x: x["entity"])
 
+    def playback_status(self):
+        player = self.player
+        return player.status() if player else {"active": False, "tracks": []}
+
+    def require_idle(self):
+        if self.playback_status()["active"]:
+            raise Problem(409, "Stop playback before sending a new scene")
+
+    def playback(self, body):
+        action = body.get("action")
+        if action == "stop":
+            with self.applying:
+                if self.player:
+                    self.player.cancel.set()
+                return self.playback_status()
+        if action != "start":
+            raise Problem(400, "Expected start or stop")
+        if self.preview:
+            raise Problem(403, "Preview only is enabled in app configuration")
+        if not self.applying.acquire(False):
+            raise Problem(429, "Another command is in progress")
+        try:
+            self.require_idle()
+            devices = {d["entity"]: d for d in self.lights()}
+            self.player = Playback(self.ha, *compile_tracks(body, devices))
+            self.player.start()
+            return self.playback_status()
+        finally:
+            self.applying.release()
+
     def apply(self, body):
         if self.preview:
             raise Problem(403, "Preview only is enabled in app configuration")
@@ -180,6 +355,7 @@ class Studio:
         if not self.applying.acquire(False):
             raise Problem(429, "Another frame is being applied")
         try:
+            self.require_idle()
             if time.monotonic() - self.last < 1:
                 raise Problem(429, "Wait one second between frames")
             devices = {d["entity"]: d for d in self.lights()}
@@ -252,6 +428,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.command == "GET":
             if route == "/api/workspace":
                 return self.reply(200, app.workspace())
+            if route == "/api/playback":
+                return self.reply(200, app.playback_status())
             if route == "/api/lights":
                 return self.reply(200, app.lights())
             if route == "/api/logs":
@@ -259,7 +437,7 @@ class Handler(BaseHTTPRequestHandler):
             file = "index.html" if route == "/" else route[1:]
             if re.fullmatch(r"[a-z]+\.(js|html|css)", file) and (WEB / file).is_file():
                 return self.reply(200, (WEB / file).read_bytes(), mimetypes.guess_type(file)[0])
-        if self.command == "POST" and route in {"/api/workspace", "/api/apply"}:
+        if self.command == "POST" and route in {"/api/workspace", "/api/apply", "/api/playback"}:
             if self.headers.get("X-LED-Studio") != "1" or self.headers.get_content_type() != "application/json":
                 raise Problem(403, "Expected an editor request")
             length = int(self.headers.get("Content-Length", "0"))
@@ -268,6 +446,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
                 raise Problem(400, "Expected JSON object")
+            if route == "/api/playback":
+                return self.reply(200, app.playback(payload))
             return self.reply(200, app.workspace(payload) if route.endswith("workspace") else app.apply(payload))
         raise Problem(404, "Not found")
 

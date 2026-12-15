@@ -8,7 +8,20 @@
 4. In **Studio**, drag the fixture, choose a palette, lower the brightness and save a scene. Reopen it under **Scenes**. Photos stay in the browser where you chose them. The app shares layouts and scenes across sessions, so edit in one window at a time.
 5. When ready to send commands, open the app's **Configuration** tab, disable `preview_only`, save, restart and reopen the UI. Select **Apply frame**, review the captured targets, then confirm. A zero level turns the light off. For on/off lights, any positive level turns them on at their normal level. Re-enable preview and restart to block further output.
 
-The app sends a single snapshot per confirmation, up to 32 entities. Playback stays on the canvas. A successful service call means Home Assistant accepted it. Check the actual lights before assuming a cloud service completed the change. Closing the editor or stopping the app leaves lights in their current state.
+**Apply frame** targets up to 32 linked entities once. If a light advertises effects, its menu also lets you select one. This sends that effect name and the requested brightness instead of a sampled color. Playback of that effect depends on the integration. It can continue independently until changed through the device or Home Assistant.
+
+## Background playback
+
+1. Choose an animated palette such as Rainbow. At 1× speed, one cycle takes 8.5 seconds. Slower speeds work well with longer update intervals.
+2. Choose **Play on lights**. Pick **Every 2 s** on one known local color or tunable white entity. Leave cloud-controlled devices and duplicate paths on **Skip**. The app cannot tell which path is local. A fixed override can be cleared through **Follow palette**.
+3. Leave **30 seconds · Test** selected and choose **Start playback**. The app turns on selected lights at their scene brightness. It sends a color or white temperature on changes, with transitions for lights that advertise them. Repeated commands can override manual controls or automations, including turning a light back on.
+4. Close the editor and reopen it. Tap the playback banner to view progress or **Stop playback** to end the run. A request already in flight can finish. The lights keep their last setting. The local preview pause button affects only the canvas.
+
+The player captures a loop of 256 samples per selected light from the layout. A strip exposed as one light receives one color at a time. Playback uses a shared clock and skips late updates. One run supports up to eight entities with a combined limit of six requested calls per second. These are app limits, not vendor guarantees. Use a device effect for smooth high-speed motion where available.
+
+The host runs the captured loop without an open browser. Editing or saving another scene does not alter an active run. Stop playback before starting another scene or applying a frame. The timer and Skip choices reset for each new run. **Run until stopped** ends on manual stop or app restart. A light stops participating after three consecutive reported service failures. No playback resumes automatically on boot.
+
+**Logs** shows the current or most recent run. Rates reflect accepted Home Assistant calls. Check the actual lights to confirm their response. Skipped updates indicate a slow service call. Unchanged samples do not need a new command.
 
 ## WLED
 
@@ -23,4 +36,4 @@ Use the WLED shelf to import a preset backup or connect directly from the browse
 - If an update fails for one light, check its state and integration in Home Assistant. The response lists rejected and unavailable entities. Other lights can still change.
 - A save conflict means another session updated the shared workspace. Reload to get the latest version. Uncommitted edits in this tab will be lost.
 
-The app uses Supervisor Ingress and the Home Assistant API. It reads states for discovery and requests only light power, color and brightness changes. The Supervisor credential stays on the server. Saved app data lives in `/data/studio.sqlite`. Make a backup before uninstalling.
+The app uses Supervisor Ingress and the Home Assistant API. It reads states for discovery and requests only light power, color, brightness, transitions and effects. The Supervisor credential stays on the server. Saved app data lives in `/data/studio.sqlite`. Make a backup before uninstalling.
