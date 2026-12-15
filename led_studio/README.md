@@ -1,0 +1,27 @@
+# LED Studio
+
+A touch-friendly Home Assistant app for arranging lights on a shared canvas. Start with a blank grid or a room photo. Drag fixtures into position, design a palette, preview motion and send a single frame to linked Home Assistant lights.
+
+**0.1.0-alpha.1** is an early test build. Preview mode is enabled on first start. Light discovery uses Home Assistant, so existing integrations can stay in place. No vendor account or separate MQTT broker is required by this app.
+
+[![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdcktp37%2Fled-studio)
+
+## Install on Home Assistant OS
+
+1. Open **Settings → Apps → Install app → ⋮ → Repositories**.
+2. Add `https://github.com/dcktp37/led-studio` and close the dialog.
+3. Find **LED Studio**, select **Install** and wait for the local Docker build. The device needs access to GitHub and Docker Hub. Supported targets are amd64 and aarch64.
+4. Start the app. Check **Log** for `startup`, `ingress_ready` and `discovery`. Choose **Open web UI** or enable **Show in sidebar**.
+
+See [first run and troubleshooting](https://github.com/dcktp37/led-studio/blob/main/led_studio/DOCS.md) for linking devices, testing output and reading logs. This repository is for the Home Assistant app store. HACS is not required.
+
+## Current scope
+
+- Discover available and unavailable `light.*` entities. Choose the preferred integration per physical fixture.
+- Configure bulbs, strips, bars and three- or four-sided TV backlights. Preview LED counts, direction and simulated zones.
+- Save layouts, device profiles and scenes in the app. Photos stay in the browser.
+- Preview animations locally. **Apply frame** sends one command per linked entity, respecting its reported color, white, dimming or power capabilities.
+- Import WLED preset files, preview supported effects and export an approximate native command. Direct slot recall requires a reachable controller and browser permission.
+
+Continuous hardware animation, automatic duplicate merging, native HA scene creation, per-pixel hardware output and automatic WLED preset writes are outside this alpha.
+

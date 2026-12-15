@@ -1,0 +1,301 @@
+"""LED Studio Ingress server. The Supervisor credential never leaves this process."""
+from collections import deque
+from datetime import datetime, timezone
+from http.client import HTTPConnection, HTTPException
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import logging
+import mimetypes
+import os
+from pathlib import Path
+import re
+import sqlite3
+import threading
+import time
+
+VERSION = "0.1.0-alpha.1"
+WEB = Path(__file__).parent / "web"
+INGRESS = "172.30.32.2"
+LOG = logging.getLogger("ledstudio")
+EVENTS = deque(maxlen=300)
+LOG_LOCK = threading.Lock()
+ENTITY = re.compile(r"light\.[a-z0-9_]+")
+KEYS = {"ledExtras", "ledDraft2", "ledScenesV1", "ledPathsV1", "deviceProfilesV1", "bindings"}
+RGB = {"hs", "xy", "rgb", "rgbw", "rgbww"}
+
+
+def event(level, name, **fields):
+    if not LOG.isEnabledFor(level):
+        return
+    row = dict(time=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+               level=logging.getLevelName(level), event=name, **fields)
+    with LOG_LOCK:
+        EVENTS.append(row)
+        LOG.log(level, json.dumps(row, separators=(",", ":")))
+
+
+class Problem(Exception):
+    def __init__(self, code, msg):
+        self.code, self.msg = code, msg
+        super().__init__(msg)
+
+
+def integer(v, low, high):
+    if type(v) is not int or not low <= v <= high:
+        raise Problem(400, "Invalid numeric setting")
+    return v
+
+
+def parse_light(row):
+    key = row.get("entity_id", "")
+    if not ENTITY.fullmatch(key):
+        return None
+    a = row.get("attributes") or {}
+    modes = set(a.get("supported_color_modes") or [])
+    if modes & RGB:
+        kind = "rgb"
+    elif "color_temp" in modes:
+        kind = "white"
+    elif modes & {"brightness", "white"}:
+        kind = "dim"
+    else:
+        kind = "binary"
+    def temperature(name, fallback):
+        value = a.get(name)
+        return value if type(value) is int and 1000 <= value <= 20000 else fallback
+    low = temperature("min_color_temp_kelvin", 2700)
+    high = temperature("max_color_temp_kelvin", 6500)
+    return dict(entity=key, name=str(a.get("friendly_name") or key)[:100],
+                mode=kind, available=row.get("state") in ("on", "off"),
+                on=row.get("state") == "on", minK=min(low, high), maxK=max(low, high))
+
+
+def command(source, device):
+    if not device["available"]:
+        raise Problem(409, "Unavailable")
+    target = {"entity_id": device["entity"]}
+    level = integer(source.get("level"), 0, 100)
+    if level == 0:
+        return "turn_off", target
+    if device["mode"] != "binary":
+        target["brightness_pct"] = level
+    if device["mode"] == "rgb":
+        color = source.get("rgb")
+        if not isinstance(color, list) or len(color) != 3:
+            raise Problem(400, "Invalid RGB")
+        target["rgb_color"] = [integer(x, 0, 255) for x in color]
+    if device["mode"] == "white":
+        k = integer(source.get("kelvin"), 1000, 20000)
+        target["color_temp_kelvin"] = max(device["minK"], min(device["maxK"], k))
+    return "turn_on", target
+
+
+def core(path, payload=None):
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        raise Problem(503, "Supervisor token missing")
+    conn = HTTPConnection("supervisor", timeout=7)
+    try:
+        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+        conn.request("POST" if payload else "GET", "/core/api/" + path,
+                     json.dumps(payload) if payload else None, headers)
+        response = conn.getresponse()
+        if not 200 <= response.status < 300:
+            raise Problem(502, f"Home Assistant HTTP {response.status}")
+        if payload:
+            return None
+        return json.load(response)
+    except (OSError, HTTPException, ValueError) as exc:
+        raise Problem(502, "Home Assistant unavailable: " + type(exc).__name__) from None
+    finally:
+        conn.close()
+
+
+class Studio:
+    def __init__(self, directory, ha=core):
+        self.ha = ha
+        self.started = time.monotonic()
+        directory.mkdir(parents=True, exist_ok=True)
+        opts = directory / "options.json"
+        settings = json.loads(opts.read_text()) if opts.exists() else {}
+        self.preview = settings.get("preview_only") is not False
+        self.level = settings.get("log_level", "info")
+        LOG.setLevel(self.level.upper())
+        self.file = directory / "studio.sqlite"
+        self.lock = threading.Lock()
+        self.applying = threading.Lock()
+        self.last = -100
+        self.last_scan = None
+        self.count = 0
+        with sqlite3.connect(self.file) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS workspace(id INTEGER PRIMARY KEY, rev INT, data TEXT)")
+            db.execute("INSERT OR IGNORE INTO workspace VALUES(1,0,'{}')")
+        event(logging.INFO, "startup", version=VERSION, log_level=self.level, preview_only=self.preview)
+
+    def workspace(self, update=None):
+        with self.lock, sqlite3.connect(self.file) as db:
+            rev, data = db.execute("SELECT rev,data FROM workspace WHERE id=1").fetchone()
+            if update is None:
+                return {"rev": rev, "data": json.loads(data), "preview": self.preview, "version": VERSION}
+            if update.get("rev") != rev:
+                raise Problem(409, "Another editor saved changes. Reload before editing.")
+            doc = update.get("data")
+            if not isinstance(doc, dict) or not set(doc).issubset(KEYS):
+                raise Problem(400, "Invalid workspace")
+            for key, value in doc.items():
+                if not isinstance(value, str):
+                    raise Problem(400, "Invalid workspace entry")
+                decoded = json.loads(value)
+                expected = list if key in {"ledExtras", "ledScenesV1"} else dict
+                if not isinstance(decoded, expected):
+                    raise Problem(400, "Invalid workspace structure")
+            new = json.dumps(doc, ensure_ascii=False)
+            db.execute("UPDATE workspace SET rev=?,data=? WHERE id=1", (rev + 1, new))
+        event(logging.DEBUG, "workspace_saved", revision=rev+1, size=len(new))
+        return {"rev": rev+1}
+
+    def lights(self):
+        start = time.monotonic()
+        try:
+            states = self.ha("states")
+            if not isinstance(states, list):
+                raise Problem(502, "Invalid states response")
+            lights = [v for row in states if (v := parse_light(row))]
+        except Problem as ex:
+            self.last_scan = ex.msg
+            event(logging.ERROR, "discovery_failed", reason=ex.msg)
+            raise
+        self.count, self.last_scan = len(lights), "OK"
+        event(logging.INFO, "discovery", lights=len(lights),
+              unavailable=sum(not l["available"] for l in lights),
+              ms=round((time.monotonic()-start)*1000))
+        return sorted(lights, key=lambda x: x["entity"])
+
+    def apply(self, body):
+        if self.preview:
+            raise Problem(403, "Preview only is enabled in app configuration")
+        targets = body.get("targets")
+        if not isinstance(targets, list) or not 1 <= len(targets) <= 32:
+            raise Problem(400, "Select 1 to 32 linked lights")
+        if not self.applying.acquire(False):
+            raise Problem(429, "Another frame is being applied")
+        try:
+            if time.monotonic() - self.last < 1:
+                raise Problem(429, "Wait one second between frames")
+            devices = {d["entity"]: d for d in self.lights()}
+            seen, work, results = set(), [], []
+            for src in targets:
+                if not isinstance(src, dict):
+                    raise Problem(400, "Invalid target")
+                key = src.get("entity")
+                if not isinstance(key, str) or key not in devices or key in seen:
+                    raise Problem(400, "Unknown or duplicate light. Refresh Devices.")
+                seen.add(key)
+                if not devices[key]["available"]:
+                    event(logging.WARNING, "service_skipped", entity=key, reason="Unavailable")
+                    results.append(dict(entity=key, error="Unavailable"))
+                    continue
+                action, params = command(src, devices[key])
+                work.append((action, params))
+            self.last = time.monotonic()
+            event(logging.INFO, "apply_start", requested=len(targets))
+            for action, params in work:
+                key = params["entity_id"]
+                start = time.monotonic()
+                try:
+                    self.ha("services/light/" + action, params)
+                    results.append(dict(entity=key, accepted=True))
+                    event(logging.DEBUG, "service_accepted", entity=key, action=action,
+                          ms=round((time.monotonic()-start)*1000))
+                except Problem as ex:
+                    results.append(dict(entity=key, error=ex.msg))
+                    event(logging.WARNING, "service_failed", entity=key, reason=ex.msg)
+            failed = sum("error" in r for r in results)
+            event(logging.WARNING if failed else logging.INFO, "apply_complete",
+                  accepted=len(results)-failed, failed=failed)
+            return {"results": results}
+        finally:
+            self.applying.release()
+
+    def status(self):
+        with LOG_LOCK:
+            return dict(version=VERSION, uptime=round(time.monotonic()-self.started),
+                        level=self.level, preview=self.preview, discovery=self.last_scan,
+                        lights=self.count, events=list(EVENTS))
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "LEDStudio"
+    sys_version = ""
+    timeout = 12
+
+    def log_message(self, *args):
+        pass  # Ingress URLs and incoming headers must never appear in logs.
+
+    def reply(self, status, body, mime="application/json"):
+        if not isinstance(body, bytes):
+            body = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def handle_route(self):
+        app = self.server.studio
+        if self.client_address[0] != INGRESS:
+            raise Problem(403, "Ingress required")
+        route = self.path.split("?", 1)[0]
+        if self.command == "GET":
+            if route == "/api/workspace":
+                return self.reply(200, app.workspace())
+            if route == "/api/lights":
+                return self.reply(200, app.lights())
+            if route == "/api/logs":
+                return self.reply(200, app.status())
+            file = "index.html" if route == "/" else route[1:]
+            if re.fullmatch(r"[a-z]+\.(js|html|css)", file) and (WEB / file).is_file():
+                return self.reply(200, (WEB / file).read_bytes(), mimetypes.guess_type(file)[0])
+        if self.command == "POST" and route in {"/api/workspace", "/api/apply"}:
+            if self.headers.get("X-LED-Studio") != "1" or self.headers.get_content_type() != "application/json":
+                raise Problem(403, "Expected an editor request")
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 4_000_000:
+                raise Problem(413, "Invalid request size")
+            payload = json.loads(self.rfile.read(length))
+            if not isinstance(payload, dict):
+                raise Problem(400, "Expected JSON object")
+            return self.reply(200, app.workspace(payload) if route.endswith("workspace") else app.apply(payload))
+        raise Problem(404, "Not found")
+
+    def dispatch(self):
+        try:
+            self.handle_route()
+        except Problem as err:
+            event(logging.WARNING, "request_rejected", status=err.code, reason=err.msg)
+            self.reply(err.code, {"error": err.msg})
+        except (ValueError, RecursionError):
+            self.reply(400, {"error": "Malformed request"})
+        except (ConnectionError, TimeoutError):
+            event(logging.WARNING, "connection_interrupted")
+        except Exception as exc:
+            event(logging.ERROR, "request_failure", reason=type(exc).__name__)
+            self.reply(500, {"error": "Internal failure. See app logs."})
+
+    do_GET = do_POST = dispatch
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    os.umask(0o077)
+    server = ThreadingHTTPServer(("0.0.0.0", 8099), Handler)
+    server.studio = Studio(Path("/data"))
+    event(logging.INFO, "ingress_ready", port=8099)
+    try:
+        server.studio.lights()
+    except Problem:
+        pass
+    server.serve_forever()

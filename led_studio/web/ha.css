@@ -1,0 +1,12 @@
+#haRow{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:14px}
+#haRow button{font-size:14px;min-height:37px;padding:0 12px}
+#saved{font-size:13px;color:var(--mute);flex:1}
+#applyNow{margin-left:auto}
+#errorBox{padding:10px;margin-top:10px;background:#4a2a33;color:#ffd5d2;border-radius:10px}
+.haLight{display:flex;align-items:center;gap:13px;cursor:pointer;border-bottom:1px solid var(--line);padding:10px 4px;overflow-wrap:anywhere}
+.haLight input{width:20px;height:20px;flex:none}
+#findLight{margin-block:12px}
+#logLines{font:13px/1.5 monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:48vh;overflow:auto;background:#101016;border-radius:9px;padding:12px}
+#review small{overflow-wrap:anywhere}
+#rows{max-height:40dvh;overflow:auto}
+@media(max-width:650px){#saved{order:5;flex-basis:100%}#haRow{gap:5px}#haRow button{font-size:13px;padding:0 8px}}

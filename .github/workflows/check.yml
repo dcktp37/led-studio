@@ -1,0 +1,30 @@
+name: Test and build LED Studio
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test service and effects
+        run: |
+          python3 -m unittest discover -s tests -v
+          cat led_studio/web/{ha,studio,layout,devices,effects,wled}.js | node --check
+          node tests/effects.test.cjs
+      - name: Build the HAOS app
+        run: docker build --tag led-studio:test led_studio
+      - name: Smoke test the running container
+        run: |
+          docker run -d --name studio led-studio:test
+          trap 'docker logs studio && docker rm -f studio' EXIT
+          sleep 3
+          docker exec studio python -c 'import http.client as h; c=h.HTTPConnection("127.0.0.1",8099); c.request("GET","/"); assert c.getresponse().status==403'
+          docker logs studio 2>&1 | grep ingress_ready
+      - name: Check mobile layout and mock HA controls
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ui"
+          source "$RUNNER_TEMP/ui/bin/activate"
+          pip install playwright
+          CHROMIUM="$(command -v google-chrome)" python tests/browser_check.py

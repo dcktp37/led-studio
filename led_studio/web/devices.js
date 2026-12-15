@@ -1,0 +1,136 @@
+'use strict'
+shapes.Devices=shapes.Lights
+const kinds={point:'Single bulb or lamp',strip:'LED strip',bar:'Light bar',tv3:'TV strip · 3 sides',tv4:'TV strip · 4 sides'}
+const fields={x:'Left to right',y:'Top to bottom',diagonal:'Diagonal',radial:'Center outward'}
+const isFrame=k=>k==='tv3'||k==='tv4'
+const corners=['Bottom left','Top left','Top right','Bottom right']
+const center=pts=>[0,1].map(k=>(Math.max(...pts.map(p=>p[k]))+Math.min(...pts.map(p=>p[k])))/2)
+let profiles={}
+try{profiles=JSON.parse(workspaceStore.getItem('deviceProfilesV1')||'{}')}catch{}
+function profileFor(id){
+if(profiles[id])return profiles[id]
+const d=data[id],pixel=id===13||d.template===0,strip=d.icon==='strip'
+let kind=d.icon==='tv'?'tv3':strip?'strip':'point'
+return {name:d.name,kind,leds:pixel?(id===13?120:60):strip&&d.example?30:null,zones:pixel?(id===13?120:60):1,corner:0,flip:false,mode:d.mode}}
+function useProfile(id,p){
+let d=data[id];d.baseIcon=d.baseIcon||d.icon
+d.icon=isFrame(p.kind)?'tv':p.kind==='point'?(['strip','tv'].includes(d.baseIcon)?'Lights':d.baseIcon):p.kind==='bar'?'floor':'strip'
+d.name=p.name;d.mode=p.mode
+}
+for(const d of data){
+let prev=state.lights.find(l=>l.id===d.id)
+if(!profiles[d.id]&&prev?.path&&!prev.kind&&(prev.name||prev.path.length>1&&d.icon==='tv'||prev.leds&&prev.leds!==profileFor(d.id).leds)){
+profiles[d.id]={...profileFor(d.id),kind:prev.path.length>1?'strip':'point',leds:prev.leds||null,zones:prev.zones||1,flip:!!prev.flip,name:prev.name||d.name}}
+if(profiles[d.id])useProfile(d.id,profiles[d.id])
+}
+function profileSummary(p){return p.kind==='point'?kinds.point:(p.leds?p.leds+' LEDs':'LED count unset')+' · '+p.zones+(p.zones===1?' zone':' zones')}
+function template(kind,c,s=1){
+const a=kind==='point'?[[0,0]]:kind==='strip'?[[-.17,0],[.17,0]]:kind==='bar'?[[0,.21],[0,-.21]]:[[-.187,.196],[-.187,-.196],[.187,-.196],[.187,.196]]
+if(kind==='tv4')a.push(a[0])
+return translate(a.map(p=>p.map(v=>v*s)),...c)}
+function syncLight(l,initial){
+let p=profileFor(l.id),old=l.kind||(l.path.length>1?'strip':'point')
+if(old!==p.kind){
+let pos=center(l.path)
+l.path=template(p.kind,pos,initial||state.lights.length<4?1:.64)
+}
+l.kind=p.kind;l.name=p.name;l.leds=p.leds;l.zones=p.zones;l.flip=p.flip;l.corner=p.corner
+if(p.kind==='point')l.lengthMode=false
+}
+function fieldAt(pt,w,h){
+let x=pt[0]/w,y=pt[1]/h
+return clamp(({x,y,diagonal:(x+y)/2,radial:Math.hypot(x-.5,y-.5)*Math.SQRT2})[state.field||'x']??x,0,1)}
+function setField(n){closeModal();change(()=>{state.field=Object.keys(fields)[n];state.byOrder=false})}
+function fieldCenter(l){
+let pts=l.path||[[.5,.5]],w=board.clientWidth||600,h=board.clientHeight||300
+if(pts.length===1)return fieldAt(pts[0],1,1)
+let scaled=pts.map(([x,y])=>[x*w,y*h])
+return Array.from({length:16},(_,i)=>fieldAt(linePoint(scaled,(i+.5)/16),w,h)).reduce((a,b)=>a+b,0)/16}
+function resizeCorner(l,start,j,dx,dy){
+let x=start[j][0],y=start[j][1],rx=clamp(x+dx,.015,.985),ry=clamp(y+dy,.015,.985)
+if(start.some(p=>p[0]!==x&&Math.abs(p[0]-rx)<.045||p[1]!==y&&Math.abs(p[1]-ry)<.045))return
+l.path=start.map(([a,b])=>[a===x?rx:a,b===y?ry:b])}
+function transformLight(i){
+const l=state.lights[i],strip=l.path.length>1
+modal('Layout · '+label(l),'<p>Placement and color mapping apply to this scene. The device profile is shared.</p>'+(strip?'<div class="chooser"><button class="secondary full" id="turn">Rotate 90°</button><button class="secondary full" id="mirror">Mirror</button></div><div class="chooser" style="margin-top:10px"><button class="secondary full" id="shrink">Smaller</button><button class="secondary full" id="grow">Larger</button></div><label class="field" for="flow">Color mapping</label><select id="flow"><option value="room">Use shared palette</option><option value="strip" '+(l.lengthMode?'selected':'')+'>Stretch palette along device</option></select>':'')+'<div class="actions"><button class="secondary" id="mappingOptions">Scene gradient</button><button class="primary" onclick="closeModal()">Done</button></div>')
+$('mappingOptions').onclick=arrange
+if(!strip)return
+function adjust(kind){
+let c=center(l.path),r=board.clientWidth/board.clientHeight||1
+let next=l.path.map(([x,y])=>{x-=c[0];y-=c[1];if(kind==='turn')return [-y/r,x*r];if(kind==='mirror')return [-x,y];let s=kind==='grow'?1.2:1/1.2;return [x*s,y*s]})
+let f=Math.max(1,...next.flat().map(v=>Math.abs(v)/.48))
+if(Math.max(...next.flat().map(Math.abs))<.03)return
+record();l.path=translate(next.map(pair=>pair.map(v=>v/f)),...c);paint();toolbar()
+}
+for(let k of ['turn','mirror','shrink','grow'])$(k).onclick=()=>adjust(k)
+$('flow').onchange=()=>{record();l.lengthMode=$('flow').value==='strip';paint();toolbar()}
+}
+function orderedPath(l,pts){
+if(l.kind!=='tv4'||!l.corner)return pts
+let a=pts.slice(0,4),k=l.corner
+return [...a.slice(k),...a.slice(0,k+1)]}
+function diagram(p,d){
+if(p.kind==='point')return '<span class="smallSymbol">'+icon(d.icon==='strip'||d.icon==='tv'?'Lights':d.icon)+'</span>'
+let pts=p.kind==='strip'?[[22,52],[258,52]]:p.kind==='bar'?[[140,89],[140,15]]:[[65,86],[65,18],[215,18],[215,86]]
+if(p.kind==='tv4')pts.push(pts[0])
+pts=orderedPath(p,pts);if(p.flip)pts.reverse()
+let count=Math.max(1,Math.min(p.leds||42,100)),str=''
+for(let j=0;j<count;j++){
+let t=(j+.5)/count,[x,y]=linePoint(pts,t),zone=Math.floor(t*p.zones),hue=p.zones===1?266:250+141*zone/(p.zones-1)
+str+='<circle cx="'+x+'" cy="'+y+'" r="'+(count>70?1.9:2.8)+'" fill="hsl('+hue+' 95% 72%)"/>'}
+let [x,y]=pts[0]
+return '<svg viewBox="0 0 280 104" aria-label="Device map, first LED marked"><polyline stroke="#524268" stroke-width="3" points="'+pts.map(p=>p.join(',')).join(' ')+'"/>'+str+'<circle r="9" cx="'+x+'" cy="'+y+'" fill="#e5dcff"/><text x="'+x+'" y="'+(y+4)+'" text-anchor="middle" style="fill:#201732;font:600 12px system-ui">1</text></svg>'}
+function manager(){
+$('other').innerHTML='<div class="line title"><h1>Devices</h1><button class="primary" onclick="deviceInfo(null)">'+icon('plus')+'New device</button></div><p>Select Home Assistant lights above to import fixtures. Demo devices are virtual.</p><div id="deviceCards">'+data.slice().sort((a,b)=>Number(!!bindings[b.id])-Number(!!bindings[a.id])).map(d=>{
+let p=profileFor(d.id),present=state.lights.some(l=>l.id===d.id)
+return '<article class="card"><button class="device" onclick="deviceInfo('+d.id+')"><span class="orb" style="--c:#c4acff">'+icon(d.icon)+'</span><span><strong>'+esc(d.name)+'</strong><small>'+d.model+' · '+esc(bindings[d.id]||'Virtual')+'</small></span></button><button class="mapView" aria-label="Configure '+esc(d.name)+'" onclick="deviceInfo('+d.id+')">'+diagram(p,d)+'</button><div class="line"><small>'+ (p.kind==='point'?modeNames[d.mode]:profileSummary(p))+'</small><button class="bare" onclick="deviceInfo('+d.id+')">Configure</button></div><button class="secondary full" onclick="openDevice('+d.id+')">'+(present?'Show in Studio':'Add to layout')+'</button></article>'}).join('')+'</div>'}
+function openDevice(id){closeModal();if(!state.lights.some(l=>l.id===id))place(id);selected=id;activeBend=null;go('Studio')}
+const modeNames={rgb:'Color and brightness',white:'Tunable white',dim:'Dimmable',binary:'On/off'}
+const opts=(choices,v)=>Object.entries(choices).map(([key,label])=>'<option value="'+key+'" '+(String(v)===key?'selected':'')+'>'+esc(label)+'</option>').join('')
+function deviceInfo(id){
+let fresh=id===null,d=fresh?{name:'',model:'Virtual light',links:'Virtual',icon:'strip',mode:'rgb'}:data[id]
+let p=fresh?{name:'',kind:'strip',leds:60,zones:1,flip:false,corner:0,mode:'rgb'}:profileFor(id)
+let links=bindings[id]?['Home Assistant']:['Virtual'],active=routes[id]||links[0],editable=fresh||(!bindings[id]&&d.template!==undefined)
+modal(fresh?'New device':'Configure device',`<form id="profile">
+<small>${esc(bindings[id]||d.model)} · Device · Shared across scenes</small>
+<label for="nickname" class="field">Device name</label><input type="text" id="nickname" value="${esc(p.name)}" required maxlength="48" placeholder="TV backlight">
+<label class="field" for="kind">Device type</label><select id="kind">${opts(kinds,p.kind)}</select>
+<div class="mapView" id="deviceMap"></div>
+<div id="counts"><div class="chooser">
+<div><label class="field" for="countL">Physical LEDs</label><input id="countL" type="number" inputmode="numeric" min="1" max="10000" value="${p.leds||''}" placeholder="Unknown"></div>
+<div><label class="field" for="zones">Control zones</label><input id="zones" type="number" inputmode="numeric" min="1" max="10000" value="${p.zones}" required></div></div>
+<div class="line"><button class="bare" type="button" id="whole">One color</button><button type="button" id="per" class="bare">Per LED</button></div>
+<small id="explain"></small>
+<div id="cornerBox"><label for="corner" class="field">Start corner</label><select id="corner">${opts(corners,p.corner)}</select></div>
+<label class="field"><input type="checkbox" id="flip" ${p.flip?'checked':''}> Reverse wiring direction</label></div>
+<label for="cap" class="field">Light controls</label><select id="cap" ${editable?'':'disabled'}>${opts(modeNames,p.mode)}</select>
+<label for="source" class="field">Control path</label><select id="source">${opts(Object.fromEntries(links.map(v=>[v,v])),active)}</select>
+<div class="error" role="alert" id="error"></div><div class="actions"><button type="button" class="secondary" onclick="closeModal()">Cancel</button><button class="primary">${fresh?'Create device':'Save device'}</button></div></form>`)
+let auto=p.zones===p.leds&&p.zones>1
+function read(){
+let kind=$('kind').value,mode=$('cap').value
+return {kind,name:$('nickname').value.trim(),mode,leds:kind==='point'?null:+$('countL').value||null,zones:kind==='point'||mode!=='rgb'?1:+$('zones').value||1,corner:kind==='tv4'?+$('corner').value:0,flip:$('flip').checked}}
+function refresh(){
+let a=read(),hidden=a.kind==='point'
+$('error').textContent=''
+$('counts').hidden=hidden;$('countL').disabled=hidden;$('zones').disabled=hidden||a.mode!=='rgb'
+if(a.mode!=='rgb')$('zones').value=1
+$('per').disabled=!a.leds||a.mode!=='rgb'
+$('cornerBox').hidden=a.kind!=='tv4'
+$('deviceMap').innerHTML=diagram(a,d)
+$('explain').textContent=a.zones>1?'Simulated zones only. Actual control depends on the integration.':'All LEDs share one color. Increasing the LED count does not unlock more control zones.'}
+$('profile').oninput=e=>{if(e.target.id==='zones')auto=false;if(auto&&e.target.id==='countL')$('zones').value=$('countL').value||1;refresh()}
+$('whole').onclick=()=>{auto=false;$('zones').value=1;refresh()}
+$('per').onclick=()=>{auto=true;$('zones').value=$('countL').value;refresh()}
+refresh()
+$('profile').onsubmit=e=>{
+e.preventDefault();let a=read()
+if(!a.name){$('error').textContent='Enter a device name.';return}
+if(a.leds&&a.zones>a.leds){$('error').textContent='Control zones cannot exceed the physical LED count.';return}
+if(fresh)id=addModel(a.kind==='point'?a.mode==='white'?2:1:0)
+profiles[id]=a;routes[id]=$('source').value;useProfile(id,a);selected=id;activeBend=null
+let ok=true
+try{workspaceStore.setItem('ledExtras',JSON.stringify(data.slice(14).map(d=>d.template)));workspaceStore.setItem('deviceProfilesV1',JSON.stringify(profiles));workspaceStore.setItem('ledPathsV1',JSON.stringify(routes))}catch{ok=false}
+closeModal();render();storeLayout();toast(ok?(fresh?'Created device. Choose Add to layout to place it.':'Device updated across scenes'):'Storage unavailable. Device updated for this session.')
+}
+}
