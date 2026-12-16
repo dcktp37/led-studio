@@ -81,13 +81,17 @@ str+='<circle cx="'+x+'" cy="'+y+'" r="'+(count>70?1.9:2.8)+'" fill="hsl('+hue+'
 let [x,y]=pts[0]
 return '<svg viewBox="0 0 280 104" aria-label="Device map, first LED marked"><polyline stroke="#524268" stroke-width="3" points="'+pts.map(p=>p.join(',')).join(' ')+'"/>'+str+'<circle r="9" cx="'+x+'" cy="'+y+'" fill="#e5dcff"/><text x="'+x+'" y="'+(y+4)+'" text-anchor="middle" style="fill:#201732;font:600 12px system-ui">1</text></svg>'}
 function manager(){
-const unlinked=directory.map((d,i)=>({d,i})).filter(({d})=>!Object.values(bindings).includes(d.entity))
-const found=unlinked.map(({d,i})=>'<button class="foundDevice" onclick="addDiscovered('+i+')" '+(d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+modeNames[d.mode]+'</small></span><b>'+(d.available?'Add':'Unavailable')+'</b></button>').join('')
+const unlinked=directory.map((d,i)=>({d,i})).filter(({d})=>visibleLight(d)&&!Object.values(bindings).includes(d.entity))
+const found=unlinked.map(({d,i})=>'<button class="foundDevice" onclick="addDiscovered('+i+')" '+(d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+esc(capability(d))+'</small></span><b>'+(d.available?'Add':'Unavailable')+'</b></button>').join('')
 
 $('other').innerHTML='<div class="line title"><h1>Devices</h1><button class="primary" onclick="deviceInfo(null)">'+icon('plus')+'Virtual device</button></div><p>Add one Home Assistant entity per physical light. Virtual devices are for layout previews only.</p><div id="deviceCards">'+myDevices().sort((a,b)=>Number(!!bindings[b.id])-Number(!!bindings[a.id])).map(d=>{
 let p=profileFor(d.id),present=state.lights.some(l=>l.id===d.id)
-return '<article class="card"><button class="device" onclick="deviceInfo('+d.id+')"><span class="orb" style="--c:#c4acff">'+icon(d.icon)+'</span><span><strong>'+esc(d.name)+'</strong><small>'+d.model+' · '+esc(bindings[d.id]||'Virtual')+'</small></span></button><button class="mapView" aria-label="Configure '+esc(d.name)+'" onclick="deviceInfo('+d.id+')">'+diagram(p,d)+'</button><div class="line"><small>'+ (p.kind==='point'?modeNames[d.mode]:profileSummary(p))+'</small><button class="bare" onclick="deviceInfo('+d.id+')">Configure</button></div><button class="secondary full" onclick="openDevice('+d.id+')">'+(present?'Show in Studio':'Add to layout')+'</button></article>'}).join('')+'</div>'+
-'<div class="line"><h2>Discovered lights</h2><button class="bare" onclick="scan()">Refresh</button></div><div id="foundList">'+(found||'<p>'+(!directory.length?'No lights found yet. Check discovery in Logs.':'All discovered lights are in your device list.')+'</p>')+'</div>'}
+return '<article class="card"><button class="device" onclick="deviceInfo('+d.id+')"><span class="orb" style="--c:#c4acff">'+icon(d.icon)+'</span><span><strong>'+esc(d.name)+'</strong><small>'+esc(bindings[d.id]?capability(directory.find(x=>x.entity===bindings[d.id])||d):d.model)+' · '+esc(bindings[d.id]||'Virtual')+'</small></span></button><button class="mapView" aria-label="Configure '+esc(d.name)+'" onclick="deviceInfo('+d.id+')">'+diagram(p,d)+'</button><div class="line"><small>'+ (p.kind==='point'?modeNames[d.mode]:profileSummary(p))+'</small><button class="bare" onclick="deviceInfo('+d.id+')">Configure</button></div><button class="secondary full" onclick="openDevice('+d.id+')">'+(present?'Show in Studio':'Add to layout')+'</button></article>'}).join('')+'</div>'+
+ '<div class="line"><h2>Discovered lights</h2><button class="bare" onclick="scan()">Refresh</button></div>'+filterControl('managerWhite')+
+ '<div id="foundList">'+(found||'<p>'+(!directory.length?'No compatible lights found. Switch-only lights are hidden.':!directory.some(visibleLight)?'No color lights found. Try including tunable whites and dimmers.':'All matching lights are already linked.')+'</p>')+'</div>'
+const toggle=$('managerWhite')
+if(toggle)toggle.onchange=()=>setWhiteFilter(toggle.checked)
+}
 function openDevice(id){closeModal();if(!state.lights.some(l=>l.id===id))place(id);selected=id;activeBend=null;go('Studio')}
 const modeNames={rgb:'Color and brightness',white:'Tunable white',dim:'Dimmable',binary:'On/off'}
 const opts=(choices,v)=>Object.entries(choices).map(([key,label])=>'<option value="'+key+'" '+(String(v)===key?'selected':'')+'>'+esc(label)+'</option>').join('')

@@ -34,7 +34,10 @@ const data=[
 // IDs 0–13 are reserved for virtual fixtures in older saved scenes.
 const legacyCount=data.length
 const isDemo=id=>id<legacyCount&&!bindings[id]
-const myDevices=()=>data.filter(d=>!isDemo(d.id)||profiles[d.id]||state.lights.some(l=>l.id===d.id))
+const myDevices=()=>data.filter(d=>{
+  if(bindings[d.id])return (directory.find(light=>light.entity===bindings[d.id])?.mode||d.mode)!=='binary'
+  return !isDemo(d.id)||profiles[d.id]||state.lights.some(l=>l.id===d.id)
+})
 const make=id=>({id,on:true,level:100,color:null})
 const stops=i=>presets[i][1].split(' ').map((hex,j,a)=>({x:j/(a.length-1),c:'#'+hex}))
 let state={group:'My layout',lights:[],pal:0,colors:stops(0),level:82}
@@ -127,7 +130,7 @@ function chooseLight(id){let i=state.lights.findIndex(l=>l.id===id),y=$('modal')
 function arrange(){modal('Palette mapping','<div class="options">'+Object.entries(fields).map(([k,name])=>option(name,'Across the whole layout','setField('+Object.keys(fields).indexOf(k)+')',!state.byOrder&&(state.field||'x')===k,'layers')).join('')+option('List order','Tap two lights below to swap their order.','setOrder(true)',!!state.byOrder,'order')+'</div><br><div class="options" id="orderList">'+state.lights.map((l,i)=>option((i+1)+' · '+data[l.id].name,output(i).c,'swap(this,'+i+')',false,data[l.id].icon)).join('')+'</div><div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>');editing=null}
 function swap(el,i){if(editing===null){editing=i;el.classList.add('selected');return}let a=state.lights;change(()=>{state.byOrder=true;[a[editing],a[i]]=[a[i],a[editing]]});arrange()}
 function light(i){let l=state.lights[i],d=data[l.id],o=output(i);selected=l.id;inspect();paint()
-modal(label(l),'<p>'+d.model+' · '+esc(routes[l.id]||d.links.split(' / ')[0])+' · '+(bindings[l.id]?'Linked':'Virtual')+'</p><button class="secondary full" onclick="configure('+i+')">Device type &amp; LED count</button><div class="line"><h3>Power</h3><button class="switch" role="switch" aria-label="Power" aria-checked="'+l.on+'" id="power"></button></div>'+
+modal(label(l),'<p>'+esc(bindings[l.id]?capability(directory.find(x=>x.entity===bindings[l.id])||d):d.model)+' · '+esc(routes[l.id]||d.links.split(' / ')[0])+' · '+(bindings[l.id]?'Linked':'Virtual')+'</p><button class="secondary full" onclick="configure('+i+')">Device type &amp; LED count</button><div class="line"><h3>Power</h3><button class="switch" role="switch" aria-label="Power" aria-checked="'+l.on+'" id="power"></button></div>'+
 (d.mode!=='binary'?'<label class="field" for="dim">Relative brightness</label><div class="brightness">'+range('dim',l.level)+'<output id="dout">'+l.level+'%</output></div>':'<p>This light supports power only.</p>')+
 (d.mode==='white'?'<label class="field" for="kelvin">White temperature</label><div class="brightness">'+range('kelvin',o.k,2700,6500)+'<output id="kout">'+o.k+' K</output></div>':d.mode==='rgb'?'<label class="field" for="color">Individual color</label>'+picker(o.c):'')+
 '<div class="actions">'+(['rgb','white'].includes(d.mode)?'<button class="secondary" id="follow">Follow palette</button>':'')+'<button class="primary" onclick="closeModal()">Done</button></div>')

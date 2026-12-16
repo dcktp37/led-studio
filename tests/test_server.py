@@ -44,10 +44,46 @@ class AppTest(unittest.TestCase):
 
     def test_discovery(self):
         lights = self.app.lights()
-        self.assertEqual([l["mode"] for l in lights], ["dim", "white", "rgb", "binary", "rgb"])
+        self.assertEqual([l["mode"] for l in lights], ["dim", "white", "rgb", "rgb"])
         self.assertFalse(lights[2]["available"])
         self.assertTrue(lights[1]["available"])
         self.assertEqual(self.core.calls, [])
+
+    def test_reported_color_modes(self):
+        for mode in ("rgb", "rgbw", "rgbww", "hs", "xy"):
+            for state in ("off", "on", "unavailable"):
+                with self.subTest(mode=mode, state=state):
+                    light = row("test", mode, state)
+                    light["attributes"].update(supported_color_modes=["color_temp", mode],
+                                               color_mode="color_temp")
+                    d = s.parse_light(light)
+                    self.assertEqual(d["mode"], "rgb")
+                    self.assertEqual(d["color_modes"], [mode])
+                    self.assertEqual(d["available"], state != "unavailable")
+
+    def test_hide_switch_and_unknown(self):
+        switch = row("rgb_strip", "onoff")
+        switch["attributes"].update(rgb_color=[255, 0, 0], color_mode="rgb")
+        self.core.states = [switch, {"entity_id": "light.empty", "state": "off"},
+                            row("unknown", "unknown"), row("future", "new_type"),
+                            row("rgb", "rgbw", "off"),
+                            {"entity_id":"switch.color", "attributes":{"supported_color_modes":["rgb"]}}]
+        lights = self.app.lights()
+        self.assertEqual([d["entity"] for d in lights], ["light.rgb"])
+        self.assertEqual(lights[0]["color_modes"], ["rgbw"])
+        log = self.app.status()["events"][-1]
+        self.assertEqual((log["color"], log["power_only"], log["unknown"]), (1, 1, 3))
+        self.assertEqual(self.core.calls, [])
+
+    def test_legacy_targets_are_separate_from_discovery(self):
+        self.app.preview = False
+        self.core.states.extend([row("old_switch", "onoff"), row("no_modes", "unknown")])
+        visible = {light["entity"] for light in self.app.lights()}
+        self.assertFalse(visible & {"light.old_switch", "light.no_modes"})
+        result = self.app.apply({"targets":[{"entity":"light.old_switch","level":90},
+                                            {"entity":"light.no_modes","level":90}]})
+        self.assertEqual(self.core.calls, [("services/light/turn_on", {"entity_id":"light.old_switch"})])
+        self.assertEqual(sum("error" in r for r in result["results"]), 1)
 
     def test_default_preview(self):
         with self.assertRaisesRegex(s.Problem, "Preview only"):

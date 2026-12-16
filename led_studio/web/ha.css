@@ -45,3 +45,6 @@
   #haRow #haLights{white-space:normal}
   #haRow:has(#stream:not([hidden])) #stream,#haRow:has(#stream:not([hidden])) #applyNow{font-size:13px;padding:0 6px}
 }
+
+.otherModes{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;color:#d8d6e4;font-size:14px}
+.otherModes input{width:19px;height:19px;margin:0;flex:none}

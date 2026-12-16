@@ -1,3 +1,9 @@
+## 0.1.0-alpha.5
+
+- Show color lights by default in Add lights and Devices. Label supported color formats.
+- Hide power-only lights and switches. Offer tunable whites and dimmers through an optional filter.
+- Preserve existing layouts and scene links. Report discovery counts by capability in Logs.
+
 ## 0.1.0-alpha.4
 
 - Start with a blank canvas and a light picker. Devices lists discovered Home Assistant entities.

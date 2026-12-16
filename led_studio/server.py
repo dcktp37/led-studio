@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 
-VERSION = "0.1.0-alpha.4"
+VERSION = "0.1.0-alpha.5"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")
@@ -51,15 +51,20 @@ def parse_light(row):
     if not ENTITY.fullmatch(key):
         return None
     a = row.get("attributes") or {}
-    modes = set(a.get("supported_color_modes") or [])
+    # A color bulb can be off, unavailable, or in white mode during discovery.
+    # Current color and RGB attributes alone do not describe its controls.
+    reported = a.get("supported_color_modes")
+    modes = {v for v in reported if isinstance(v, str)} if isinstance(reported, list) else set()
     if modes & RGB:
         kind = "rgb"
     elif "color_temp" in modes:
         kind = "white"
-    elif modes & {"brightness", "white"}:
+    elif "brightness" in modes:
         kind = "dim"
-    else:
+    elif "onoff" in modes:
         kind = "binary"
+    else:
+        kind = "unknown"
     def temperature(name, fallback):
         value = a.get(name)
         return value if type(value) is int and 1000 <= value <= 20000 else fallback
@@ -71,7 +76,7 @@ def parse_light(row):
     effects = [v for v in effects if isinstance(v, str) and 0 < len(v) <= 150] if (
         flags & 4 and isinstance(effects, list)) else []
     return dict(transition=bool(flags & 32), effects=effects, entity=key, name=str(a.get("friendly_name") or key)[:100],
-                mode=kind, available=row.get("state") in ("on", "off"),
+                mode=kind, color_modes=sorted(modes & RGB), available=row.get("state") in ("on", "off"),
                 on=row.get("state") == "on", minK=min(low, high), maxK=max(low, high))
 
 
@@ -299,22 +304,28 @@ class Studio:
         event(logging.DEBUG, "workspace_saved", revision=rev+1, size=len(new))
         return {"rev": rev+1}
 
-    def lights(self):
+    def lights(self, *, for_output=False):
         start = time.monotonic()
         try:
             states = self.ha("states")
             if not isinstance(states, list):
                 raise Problem(502, "Invalid states response")
-            lights = [v for row in states if (v := parse_light(row))]
+            all_lights = [v for row in states if (v := parse_light(row))]
+            lights = [d for d in all_lights if d["mode"] in ("rgb", "white", "dim")]
         except Problem as ex:
             self.last_scan = ex.msg
             event(logging.ERROR, "discovery_failed", reason=ex.msg)
             raise
         self.count, self.last_scan = len(lights), "OK"
         event(logging.INFO, "discovery", lights=len(lights),
+              color=sum(d["mode"] == "rgb" for d in lights),
+              power_only=sum(d["mode"] == "binary" for d in all_lights),
+              unknown=sum(d["mode"] == "unknown" for d in all_lights),
               unavailable=sum(not l["available"] for l in lights),
               ms=round((time.monotonic()-start)*1000))
-        return sorted(lights, key=lambda x: x["entity"])
+        # Keep previously saved power-only targets usable for confirmed frames.
+        # They are never offered for new links or for background playback.
+        return sorted(all_lights if for_output else lights, key=lambda x: x["entity"])
 
     def playback_status(self):
         player = self.player
@@ -358,7 +369,7 @@ class Studio:
             self.require_idle()
             if time.monotonic() - self.last < 1:
                 raise Problem(429, "Wait one second between frames")
-            devices = {d["entity"]: d for d in self.lights()}
+            devices = {d["entity"]: d for d in self.lights(for_output=True)}
             seen, work, results = set(), [], []
             for src in targets:
                 if not isinstance(src, dict):
@@ -370,6 +381,10 @@ class Studio:
                 if not devices[key]["available"]:
                     event(logging.WARNING, "service_skipped", entity=key, reason="Unavailable")
                     results.append(dict(entity=key, error="Unavailable"))
+                    continue
+                if devices[key]["mode"] == "unknown":
+                    event(logging.WARNING, "service_skipped", entity=key, reason="Unknown capabilities")
+                    results.append(dict(entity=key, error="Unknown capabilities"))
                     continue
                 action, params = command(src, devices[key])
                 work.append((action, params))

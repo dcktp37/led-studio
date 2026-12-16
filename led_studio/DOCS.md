@@ -2,13 +2,21 @@
 
 ## First test
 
-1. Start the app and select **Open web UI**. The first screen shows how many Home Assistant light entities were found, available, and linked to this layout. Discovery sends no light commands.
+1. Start the app and select **Open web UI**. The first screen shows how many color lights were found and available, plus the total linked to this layout. Discovery sends no light commands.
 2. Select **Add lights** on the empty canvas or use **Devices → Discovered lights**. Pick one color light you can see, check its entity ID and select **Update layout**. If a fixture appears through several integrations, select only one. Avoid adding both a group and its members.
 3. Under **Devices**, select the linked light. Set its shape, optional LED count and wiring direction. A TV backlight can wrap three or four sides. Zones describe the visual preview. A single Home Assistant light receives one color, even with many simulated zones.
 4. In **Studio**, drag the fixture, choose a palette, lower the brightness and save a scene. Reopen it under **Scenes**. Photos stay in the browser where you chose them. The app shares layouts and scenes across sessions, so edit in one window at a time.
 5. When ready to send commands, open the app's **Configuration** tab, disable `preview_only`, save, restart and reopen the UI. Select **Apply frame**, review the captured targets, then confirm. **Play on lights** appears when output is enabled and a Home Assistant entity is in the layout. A zero level turns the light off. For on/off lights, any positive level turns them on at their normal level. Re-enable preview and restart to block further output.
 
 **Apply frame** targets up to 32 linked entities once. If a light advertises effects, its menu also lets you select one. This sends that effect name and the requested brightness instead of a sampled color. Playback of that effect depends on the integration. It can continue independently until changed through the device or Home Assistant.
+
+## Which lights appear?
+
+**Add lights** and **Devices** initially show color-capable lights. Each entry shows its supported formats. LED Studio checks the `supported_color_modes` attribute on Home Assistant light entities for RGB, RGBW, RGBWW, HS or XY. A light can be switched off or set to warm white and still qualify.
+
+Select **Include tunable whites and dimmers** for other adjustable lights. This filter is shared between the two views until you reload. Power-only lights, switches and entities without recognized modes stay out of discovery. If a color fixture is missing, check what its integration exposes in Home Assistant and refresh discovery. The discovery log counts color lights, power-only lights and lights with unknown capabilities.
+
+Filtering never removes a fixture from a saved scene. Existing power-only links can still receive a confirmed frame when shown on the canvas. Remove any unwanted fixture from the layout before applying a frame.
 
 ## Upgrading from the sample room
 

@@ -27,13 +27,20 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     # Fresh preview-only install, with the same count as a multi-integration home.
     http.studio.preview = True
     page.goto("http://127.0.0.1:%d/" % http.server_port)
-    page.wait_for_selector("#saved:has-text('34 found · 27 available · 0 linked here')")
+    page.wait_for_selector("#saved:has-text('31 color · 24 available · 0 linked here')")
     assert page.is_visible("#linkFirst") and not page.is_visible("#stream")
     assert page.locator("#members .member").count()==0
     assert page.locator("#haLights").bounding_box()["height"] < 50
     page.click("nav button:text('Devices')")
     page.wait_for_selector("#foundList:has-text('light.wall')")
-    assert page.locator(".foundDevice").count()==34
+    assert page.locator(".foundDevice").count()==31
+    assert "Color · XY" in page.inner_text("#foundList")
+    assert "light.lamp" not in page.inner_text("#foundList")
+    page.check("#managerWhite")
+    assert page.locator(".foundDevice").count()==33
+    assert "light.porch" not in page.inner_text("#foundList")
+    assert "light.lamp" in page.inner_text("#foundList")
+    page.uncheck("#managerWhite")
     assert page.locator("#deviceCards article").count()==0
     page.locator(".foundDevice").filter(has_text='light.wall').click()
     page.wait_for_selector("#saved:has-text('1 linked here')")
@@ -50,12 +57,19 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.set_default_timeout(5000)
     page.goto("http://127.0.0.1:%d/" % http.server_port)
-    page.wait_for_selector("#saved:has-text('34 found')")
+    page.wait_for_selector("#saved:has-text('31 color')")
     page.wait_for_selector("#linkFirst")
     assert page.locator("#members .member").count()==0
     page.click("#linkFirst")
+    assert page.locator(".haLight").count()==31
+    page.check("#pickerWhite")
+    assert page.locator(".haLight").count()==33
+    assert "light.porch" not in page.inner_text("#rows")
     page.fill("#findLight","light.wall")
     page.locator(".haLight").filter(has_text="light.wall").locator("input").check()
+    page.uncheck("#pickerWhite")
+    page.fill("#findLight","")
+    assert page.locator(".haLight input:checked").count()==1
     page.click("#addSelected")
     assert page.locator("#members .member").count()==1
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -64,7 +78,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     page.click("#saveForm .primary")
     page.wait_for_selector("#toast:has-text('Scene saved')")
     page.reload()
-    page.wait_for_selector("#saved:has-text('34 found')")
+    page.wait_for_selector("#saved:has-text('31 color')")
     page.wait_for_selector("#members:has-text('Fixture & <wall>')")
     assert not ha.calls
     page.click("#applyNow")
@@ -100,4 +114,4 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     browser.close()
     http.shutdown()
     http.server_close()
-    print("Passed fresh and upgraded mobile layouts, discovery, linking, save, reload, frame apply, logs, background playback after closing tab, reconnect, stop and scenes")
+    print("Passed fresh and upgraded mobile layouts, color filtering, switch exclusion, discovery, linking, save, reload, frame apply, logs, background playback after closing tab, reconnect, stop and scenes")

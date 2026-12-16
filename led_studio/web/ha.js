@@ -28,6 +28,31 @@ function reportError(msg){
   elem('errorBox').hidden=!msg
   elem('errorBox').textContent=msg
 }
+// Both discovery views share the same session filter. Keep the full eligible
+// directory for legacy white/dimmer scene playback and for stable picker IDs.
+let includeWhite=false
+function visibleLight(d){
+  return d.mode==='rgb'||(includeWhite&&['dim','white'].includes(d.mode))
+}
+function capability(d){
+  if(d.mode!=='rgb')return modeNames[d.mode]
+  const formats=(d.color_modes||[]).map(m=>m.toUpperCase()).join(' / ')
+  return formats?'Color · '+formats:'Color and brightness'
+}
+function filterControl(id){
+  if(!directory.some(d=>['white','dim'].includes(d.mode)))return ''
+  return '<label class="otherModes"><input type="checkbox" id="'+id+'" '+(includeWhite?'checked':'')+'>Include tunable whites and dimmers</label>'
+}
+function countLights(){
+  const shown=directory.filter(visibleLight)
+  connection=shown.length+(includeWhite?' found':' color')+' · '+shown.filter(d=>d.available).length+' available'
+}
+function setWhiteFilter(enabled){
+  includeWhite=enabled
+  countLights()
+  updateStatus()
+  if(page==='Devices')manager()
+}
 function updateStatus(){
   if(!workspace)return
   const linked=state.lights.filter(l=>bindings[l.id]).length
@@ -39,8 +64,8 @@ function updateStatus(){
   elem('haLights').disabled=!ready
   elem('linkIntro').hidden=!empty
   elem('introHint').textContent=!ready?'Checking Home Assistant…':directory.length?
-    'Select one Home Assistant entity per fixture. You can drag it into place.':
-    connection==='Offline'?'Discovery failed. Check Logs, then try again.':'Home Assistant returned no light entities.'
+    (directory.some(visibleLight)?'Select one Home Assistant entity per fixture. You can drag it into place.':'No color lights detected. Open Add lights to include tunable whites and dimmers.'):
+    connection==='Offline'?'Discovery failed. Check Logs, then try again.':'No compatible lights found. Switch-only lights are hidden.'
   elem('linkFirst').textContent=directory.length?'Add lights':'Refresh discovery'
   elem('linkFirst').disabled=!ready
   elem('linkFirst').onclick=directory.length?imports:scan
@@ -74,7 +99,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&workspace&
 async function scan(){
   try{
     directory=await api('lights')
-    connection=directory.length+' found · '+directory.filter(d=>d.available).length+' available'
+    countLights()
     if(latestError.startsWith('Discovery'))reportError('')
   }catch(e){directory=[];connection='Offline';reportError('Discovery failed. '+e.message+' · Open Logs for details.')}
   updateStatus()
@@ -88,21 +113,38 @@ function removeExamples(){
 }
 function addDiscovered(index){
   const device=directory[index]
-  if(device?.available)updateLayout([{device,checked:true}])
+  if(device?.available&&visibleLight(device))updateLayout([{device,checked:true}])
 }
 function imports(){
   if(!workspace)return location.reload()
   const devices=directory.slice()
-  modal('Home Assistant lights','<p>Check one entity per fixture. Uncheck to remove it from this layout. Adding lights sends no commands.</p><button class="bare" id="rescan">Refresh discovery</button><input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">Update layout</button></div>')
   const active=new Set(state.lights.map(l=>bindings[l.id]))
-  elem('rows').innerHTML=devices.map((d,i)=>{
-    const checked=active.has(d.entity)
-    return '<label class="haLight"><input type="checkbox" value="'+i+'" '+(checked?'checked':d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+modeNames[d.mode]+' · '+(!d.available?'Unavailable':d.on?'On':'Off')+'</small></span></label>'
-  }).join('')||'<p>No lights returned. Check the app logs and refresh.</p>'
-  elem('findLight').oninput=e=>{for(let row of elem('rows').children)row.hidden=!row.textContent.toLowerCase().includes(e.target.value.toLowerCase())}
+  const checked=new Set(active)
+  modal('Home Assistant lights','<p>Choose one entity per fixture. Only color lights are shown by default.</p><button class="bare" id="rescan">Refresh discovery</button>'+filterControl('pickerWhite')+'<input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">Update layout</button></div>')
+  const list=elem('rows')
+  function drawChoices(){
+    const query=(elem('findLight').value||'').trim().toLowerCase()
+    list.innerHTML=devices.map((d,i)=>{
+      if(!visibleLight(d)||!(d.name+' '+d.entity).toLowerCase().includes(query))return ''
+      const selected=checked.has(d.entity)
+      return '<label class="haLight"><input type="checkbox" value="'+i+'" '+(selected?'checked':d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+esc(capability(d))+' · '+(!d.available?'Unavailable':d.on?'On':'Off')+'</small></span></label>'
+    }).join('')||'<p>'+(query?'No matching lights.':devices.length?'No color lights found. Try including tunable whites and dimmers.':'No compatible lights found. Switch-only lights are hidden.')+'</p>'
+    list.scrollTop=0
+  }
+  list.onchange=e=>{
+    const box=e.target,key=devices[+box.value].entity
+    if(box.checked)checked.add(key)
+    else checked.delete(key)
+  }
+  elem('findLight').oninput=drawChoices
+  const toggle=elem('pickerWhite')
+  if(toggle)toggle.onchange=()=>{setWhiteFilter(toggle.checked);drawChoices()}
+  drawChoices()
   elem('rescan').onclick=async()=>{closeModal();await scan();imports()}
-  elem('addSelected').onclick=()=>updateLayout(Array.from(elem('rows').querySelectorAll('input'),
-    box=>({device:devices[+box.value],checked:box.checked})))
+  elem('addSelected').onclick=()=>{
+    const changes=devices.filter(d=>checked.has(d.entity)!==active.has(d.entity))
+    updateLayout(changes.map(device=>({device,checked:checked.has(device.entity)})))
+  }
 }
 function updateLayout(choices){
   if(!choices.length)return closeModal()
@@ -112,7 +154,7 @@ function updateLayout(choices){
   state.lights=state.lights.filter(l=>!removed.has(bindings[l.id]))
   const added=[]
   for(const {device:d,checked} of choices){
-    if(!checked)continue
+    if(!checked||!['rgb','white','dim'].includes(d.mode))continue
     let id=ids.get(d.entity)
     if(id===undefined){
       id=addModel(d.mode==='white'?2:1)
