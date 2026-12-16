@@ -1,3 +1,10 @@
+## 0.1.0-alpha.4
+
+- Start with a blank canvas and a light picker. Devices lists discovered Home Assistant entities.
+- Recognize the untouched sample draft from previous versions. Keep edited layouts and saved scenes.
+- Separate linked lights from virtual fixtures and hide playback when output is unavailable.
+- Give discovery, output setup and playback controls room on narrow screens.
+
 ## 0.1.0-alpha.3
 
 - Added timed and continuous background playback for selected color and tunable white entities.

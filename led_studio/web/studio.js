@@ -31,10 +31,13 @@ const presets=[
 const data=[
 ['Floor lamp','floor','rgb'],['TV backlight','tv','rgb'],['Console strip','strip','rgb'],['Table lamp','table','rgb'],['Pendant','pendant','white'],['Monitor','tv','rgb'],['Shelf','strip','rgb'],['Left bulb','Lights','rgb'],['Right bulb','Lights','rgb'],['String lights','strip','rgb'],['Reading lamp','table','dim'],['Accent bulb','Lights','rgb'],['Wall sconce','Lights','binary'],['Pixel strip','strip','rgb']
 ].map(([name,icon,mode],id)=>({id,name,icon,mode,model:'Demo',links:'Virtual',example:true}))
-const groups={'Living room':[0,1,13,3,4],'Desk':[5,6,10],'Patio':[7,8,9],'Generic lights':[11,2,3,10,4,12]}
+// IDs 0–13 are reserved for virtual fixtures in older saved scenes.
+const legacyCount=data.length
+const isDemo=id=>id<legacyCount&&!bindings[id]
+const myDevices=()=>data.filter(d=>!isDemo(d.id)||profiles[d.id]||state.lights.some(l=>l.id===d.id))
 const make=id=>({id,on:true,level:100,color:null})
 const stops=i=>presets[i][1].split(' ').map((hex,j,a)=>({x:j/(a.length-1),c:'#'+hex}))
-let state={group:'Living room',lights:groups['Living room'].map(make),pal:0,colors:stops(0),level:82}
+let state={group:'My layout',lights:[],pal:0,colors:stops(0),level:82}
 let back=[],forward=[],page='Studio',visible=true,large=false,scenes=[],routes={},timer,drag,editing
 try{scenes=JSON.parse(workspaceStore.getItem('ledScenesV1')||'[]');routes=JSON.parse(workspaceStore.getItem('ledPathsV1')||'{}')}catch{}
 function persist(){try{workspaceStore.setItem('ledScenesV1',JSON.stringify(scenes));workspaceStore.setItem('ledPathsV1',JSON.stringify(routes));return true}catch{return false}}
@@ -46,7 +49,7 @@ function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(
 function modal(title,html){let d=$('modal');d.innerHTML='<div class="line heading"><h2>'+esc(title)+'</h2>'+btn('close','Close','closeModal()')+'</div>'+html;if(!d.open)d.showModal();d.scrollTop=0}
 function closeModal(){$('modal').close()}
 $('modal').onclick=e=>{if(e.target===$('modal')&&e.target.getBoundingClientRect().left>e.clientX||e.target===$('modal')&&e.clientY<e.target.getBoundingClientRect().top)closeModal()}
-function info(){modal('Layout simulation','<p>Use a blank grid or a photo from this device. Drag lights to place them, or use Add to include a fixture. Tap a strip, then move its ends or drag a + handle to create a bend.</p><p>Use Devices to define a fixture once for every scene. Position mapping samples one gradient across the whole layout. Order mode follows the list. Tap a light in the list to override its color.</p><p>LED counts and control zones are separate. Linked fixtures start with one simulated zone and unknown LED counts. Use Home Assistant lights to choose one entity per fixture. Apply frame sends a snapshot or a supported effect. Play on lights runs a loop in the background. Each entity receives one color at a time.</p>')}
+function info(){modal('Using LED Studio','<p>Choose lights from Home Assistant first. Pick one entity per physical fixture. Virtual devices only appear in the editor. Preview only blocks outgoing commands. To enable them, disable preview_only in the app configuration and restart.</p><p>Use a blank grid or a photo from this device. Drag lights to place them, or use Add to include a fixture. Tap a strip, then move its ends or drag a + handle to create a bend.</p><p>Use Devices to define a fixture once for every scene. Position mapping samples one gradient across the whole layout. Order mode follows the list. Tap a light in the list to override its color.</p><p>LED counts and control zones are separate. Linked fixtures start with one simulated zone and unknown LED counts. Use Manage lights to change the selection. Apply frame sends a snapshot or a supported effect. Play on lights runs a loop in the background. Each entity receives one color at a time.</p>')}
 $('info').innerHTML=icon('info')+' Help';$('info').onclick=info
 const rgb=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),hex=a=>'#'+a.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')
 function sample(x){let a=state.colors,b=a.findIndex(t=>t.x>=x);if(b<0)return a.at(-1).c;if(!b)return a[0].c;let l=a[b-1],r=a[b],t=(x-l.x)/(r.x-l.x),q=rgb(r.c);return hex(rgb(l.c).map((v,i)=>v*(1-t)+q[i]*t))}
@@ -65,9 +68,9 @@ prepareLayout()
 $('nav').innerHTML=['Studio','Scenes','Devices'].map(n=>'<button class="'+(page===n?'active':'')+'" onclick="go(this.textContent)">'+icon(n)+n+'</button>').join('')
 $('studio').hidden=page!=='Studio';$('other').hidden=page==='Studio'
 updateStatus();if(page!=='Studio')return page==='Devices'?manager():collection()
-toolbar();$('room').innerHTML=esc(state.group)+icon('down');$('room').onclick=rooms
+toolbar();$('room').textContent=state.group
 $('ptools').innerHTML=btn('reverse','Reverse palette','reverse()')+btn('mix','Shuffle palette','shuffle()')+btn('plus','Add color stop','addStop()',state.colors.length>=7)
-$('add').innerHTML=icon('plus')+'Add';$('add').onclick=pickLights
+$('add').innerHTML=icon('plus')+'Add';$('add').onclick=imports
 $('arrange').innerHTML=icon('order')+(state.byOrder?' List order':' '+fields[state.field||'x']);$('arrange').onclick=arrange
 $('all').onclick=allPalettes
 $('brightness').innerHTML=icon('sun')+'Brightness'+range('level',state.level)+'<output id="percent">'+state.level+'%</output>'
@@ -78,7 +81,7 @@ paint();bar();motionUI()
 function paint(){
 let a=state.lights
 $('count').textContent=a.length
-$('members').innerHTML=a.map((l,i)=>{let d=data[l.id],o=output(i);return '<div class="member '+(selected===l.id?'focusLight':'')+'"><button class="grip" onpointerdown="take(event,'+l.id+')" onclick="selectFromList('+i+')" aria-label="Locate '+esc(d.name)+'" title="Drag onto canvas or tap to select">'+icon('grip')+'</button><button class="device" onclick="light('+i+')"><span class="orb" style="--c:'+(l.on?o.c:'#92919f')+'">'+icon(d.icon)+'</span><span><strong>'+esc(label(l))+'</strong><small>'+(l.path.length>1?(l.leds?l.leds+' LEDs':'Set LED count')+' · '+l.zones+(l.zones===1?' zone':' zones'):(bindings[l.id]?'Linked':d.model))+' · '+(!l.on?'Off':d.mode==='binary'?'On':Math.round(o.v)+'%')+'</small></span></button><button class="switch" role="switch" aria-label="Power for '+esc(d.name)+'" aria-checked="'+l.on+'" onclick="toggle('+i+')"></button></div>'}).join('')
+$('members').innerHTML=a.map((l,i)=>{let d=data[l.id],o=output(i);return '<div class="member '+(selected===l.id?'focusLight':'')+'"><button class="grip" onpointerdown="take(event,'+l.id+')" onclick="selectFromList('+i+')" aria-label="Locate '+esc(d.name)+'" title="Drag onto canvas or tap to select">'+icon('grip')+'</button><button class="device" onclick="light('+i+')"><span class="orb" style="--c:'+(l.on?o.c:'#92919f')+'">'+icon(d.icon)+'</span><span><strong>'+esc(label(l))+'</strong><small>'+(bindings[l.id]?'Linked':'Virtual')+(l.path.length>1?' · '+(l.leds?l.leds+' LEDs':'Set LED count')+' · '+l.zones+(l.zones===1?' zone':' zones'):'')+' · '+(!l.on?'Off':d.mode==='binary'?'On':Math.round(o.v)+'%')+'</small></span></button><button class="switch" role="switch" aria-label="Power for '+esc(d.name)+'" aria-checked="'+l.on+'" onclick="toggle('+i+')"></button></div>'}).join('')
 draw();saveDraft()}
 function toggle(i){change(()=>state.lights[i].on=!state.lights[i].on)}
 function markers(){visible=!visible;render()}
@@ -119,9 +122,7 @@ function tiles(id,n){let el=$(id);el.innerHTML=presets.slice(0,n).map(([name],i)
 function choose(i){closeModal();change(()=>{state.pal=i;state.colors=stops(i);state.motion=null;state.native=null})}
 function allPalettes(){modal('Palettes','<div class="collection" style="grid-template-columns:1fr 1fr" id="allTiles"></div>');tiles('allTiles',presets.length)}
 function option(name,sub,fn,on=false,ic='Lights'){return '<button class="option '+(on?'selected':'')+'" onclick="'+fn+'">'+icon(ic)+'<span>'+esc(name)+'<small>'+esc(sub)+'</small></span>'+(on?icon('check'):'')+'</button>'}
-function rooms(){modal('Choose a group','<div class="options">'+Object.entries(groups).map(([name,ids],i)=>option(name,ids.length+' lights','selectRoom('+i+')',state.group===name,'layers')).join('')+'</div>')}
-function selectRoom(i){closeModal();change(()=>{state.group=Object.keys(groups)[i];state.lights=groups[state.group].map(make);state.photo=null;selected=null;zoom=1})}
-function pickLights(){modal('Scene lights','<p>Choose which fixtures share this palette.</p><div class="options">'+data.map(d=>option(d.name,d.model+' · '+profileSummary(profileFor(d.id)),'chooseLight('+d.id+')',state.lights.some(l=>l.id===d.id),d.icon)).join('')+'</div><div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>')}
+function pickLights(){if(!myDevices().length)return imports();modal('Scene lights','<p>Choose which fixtures share this palette.</p><div class="options">'+myDevices().map(d=>option(d.name,(bindings[d.id]||'Virtual')+' · '+profileSummary(profileFor(d.id)),'chooseLight('+d.id+')',state.lights.some(l=>l.id===d.id),d.icon)).join('')+'</div><div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>')}
 function chooseLight(id){let i=state.lights.findIndex(l=>l.id===id),y=$('modal').scrollTop;change(()=>{state.group='Custom group';if(i<0){state.lights.push(make(id));selected=id}else state.lights.splice(i,1)});pickLights();$('modal').scrollTop=y}
 function arrange(){modal('Palette mapping','<div class="options">'+Object.entries(fields).map(([k,name])=>option(name,'Across the whole layout','setField('+Object.keys(fields).indexOf(k)+')',!state.byOrder&&(state.field||'x')===k,'layers')).join('')+option('List order','Tap two lights below to swap their order.','setOrder(true)',!!state.byOrder,'order')+'</div><br><div class="options" id="orderList">'+state.lights.map((l,i)=>option((i+1)+' · '+data[l.id].name,output(i).c,'swap(this,'+i+')',false,data[l.id].icon)).join('')+'</div><div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>');editing=null}
 function swap(el,i){if(editing===null){editing=i;el.classList.add('selected');return}let a=state.lights;change(()=>{state.byOrder=true;[a[editing],a[i]]=[a[i],a[editing]]});arrange()}

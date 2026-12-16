@@ -88,5 +88,21 @@ modal('Export WLED effect','<p>'+esc(name)+' · Segment 0 · FX '+cmd.seg[0].fx+
 let text=JSON.stringify(cmd);$('jsonOut').value=text
 $('copyCmd').onclick=async()=>{try{await navigator.clipboard.writeText(text);$('copyCmd').textContent='Copied'}catch{$('jsonOut').select();$('copyCmd').textContent='Select and copy'}}
 $('downloadCmd').onclick=()=>{let link=document.createElement('a');link.href=URL.createObjectURL(new Blob([text],{type:'application/json'}));link.download='WLED-'+name.replaceAll(' ','-')+'-command.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)}}
+// Older builds auto-saved their example on first paint. Match the original
+// layout before rendering, ignoring only animation phase and reduced motion.
+function untouchedExample(){
+  if(state.group!=='Living room'||state.lights.length!==5||!state.motion)return false
+  const ids=[0,1,13,3,4]
+  if(ids.some(id=>profiles[id]||bindings[id]))return false
+  const lights=ids.map(make)
+  lights.forEach(initLight)
+  const original={group:'Living room',lights,pal:-1,colors:effectStops(0),level:82,
+    motion:{...optionsFor(0),paused:state.motion.paused,phase:state.motion.phase}}
+  return JSON.stringify(original)===snapshot()
+}
+if(untouchedExample()){
+  state.group='My layout'
+  state.lights=[]
+}
 try{if(!workspaceStore.getItem('ledDraft2')){state.motion=optionsFor(0);state.motion.paused=reduceMotion;state.colors=effectStops(0);state.pal=-1}}catch{}
 render()

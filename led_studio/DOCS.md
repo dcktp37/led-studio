@@ -2,13 +2,19 @@
 
 ## First test
 
-1. Start the app and select **Open web UI**. The example room uses virtual fixtures.
-2. Select **Blank → Start blank**, then **Home Assistant lights**. Pick one color light you can see, check its entity ID and select **Update layout**. If a fixture appears through several integrations, select only one. Avoid adding both a group and its members.
+1. Start the app and select **Open web UI**. The first screen shows how many Home Assistant light entities were found, available, and linked to this layout. Discovery sends no light commands.
+2. Select **Add lights** on the empty canvas or use **Devices → Discovered lights**. Pick one color light you can see, check its entity ID and select **Update layout**. If a fixture appears through several integrations, select only one. Avoid adding both a group and its members.
 3. Under **Devices**, select the linked light. Set its shape, optional LED count and wiring direction. A TV backlight can wrap three or four sides. Zones describe the visual preview. A single Home Assistant light receives one color, even with many simulated zones.
 4. In **Studio**, drag the fixture, choose a palette, lower the brightness and save a scene. Reopen it under **Scenes**. Photos stay in the browser where you chose them. The app shares layouts and scenes across sessions, so edit in one window at a time.
-5. When ready to send commands, open the app's **Configuration** tab, disable `preview_only`, save, restart and reopen the UI. Select **Apply frame**, review the captured targets, then confirm. A zero level turns the light off. For on/off lights, any positive level turns them on at their normal level. Re-enable preview and restart to block further output.
+5. When ready to send commands, open the app's **Configuration** tab, disable `preview_only`, save, restart and reopen the UI. Select **Apply frame**, review the captured targets, then confirm. **Play on lights** appears when output is enabled and a Home Assistant entity is in the layout. A zero level turns the light off. For on/off lights, any positive level turns them on at their normal level. Re-enable preview and restart to block further output.
 
 **Apply frame** targets up to 32 linked entities once. If a light advertises effects, its menu also lets you select one. This sends that effect name and the requested brightness instead of a sampled color. Playback of that effect depends on the integration. It can continue independently until changed through the device or Home Assistant.
+
+## Upgrading from the sample room
+
+An untouched sample room from older versions opens on the empty canvas. Edited layouts and saved scenes are preserved. **Remove samples** clears legacy placeholders from the current layout. It leaves your linked and custom devices in place. Use Undo if needed.
+
+The **Virtual** tray lets you design fixtures without hardware. Virtual devices never receive commands. Use **Manage lights** to add real lights. The canvas play button controls the preview.
 
 ## Background playback
 

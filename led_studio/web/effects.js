@@ -133,10 +133,10 @@ transport();animate()}
 function effectGallery(){modal('Motion palettes','<div class="motionGallery">'+looks.map((_,i)=>motionTile(i)).join('')+'</div>');repaintTiles(.15)}
 function transport(){
 let m=state.motion,el=$('transport')
-el.hidden=!m
+el.hidden=!m||(!state.lights.length&&!state.photo)
 if(!m){el.replaceChildren();return}
-let action=m.paused?'Play':'Pause'
-el.innerHTML='<button class="runner" aria-label="'+action+'" title="'+action+'" onclick="pauseField()">'+icon(action.toLowerCase())+'</button><b>'+esc(currentTitle())+'</b><div class="pace">Speed '+range('speed',Math.round(m.speed*100),10,300)+'<output id="mult">'+m.speed.toFixed(1)+'×</output></div><div class="more">'+btn('reverse','Reverse motion','reverseMotion()')+btn(m.opacity?'eye':'hide','Toggle effect background','toggleField()')+btn('Studio','Animation settings','animationDialog()')+'</div>'
+let action=m.paused?'Play preview':'Pause preview'
+el.innerHTML='<button class="runner" aria-label="'+action+'" title="'+action+'" onclick="pauseField()">'+icon(m.paused?'play':'pause')+'</button><b>'+esc(currentTitle())+'</b><div class="pace">Speed '+range('speed',Math.round(m.speed*100),10,300)+'<output id="mult">'+m.speed.toFixed(1)+'×</output></div><div class="more">'+btn('reverse','Reverse motion','reverseMotion()')+btn(m.opacity?'eye':'hide','Toggle effect background','toggleField()')+btn('Studio','Animation settings','animationDialog()')+'</div>'
 el.querySelector('.more button').classList.toggle('lit',m.reverse)
 $('speed').step='10'
 bind('speed',v=>{m.speed=v/100;$('mult').textContent=m.speed.toFixed(1)+'×'})}

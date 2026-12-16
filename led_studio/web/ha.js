@@ -30,10 +30,23 @@ function reportError(msg){
 }
 function updateStatus(){
   if(!workspace)return
-  elem('saved').textContent=conflict?'Save conflict':dirty?'Pending save':saving?'Saving…':connection
-  elem('haLights').textContent='Home Assistant lights'+(directory.length?' · '+directory.length:'')
-  elem('applyNow').hidden=typeof page!=='undefined'&&page!=='Studio'
-  elem('applyNow').textContent=busy?'Applying…':workspace.preview?'Preview only':'Apply frame'
+  const linked=state.lights.filter(l=>bindings[l.id]).length
+  const ready=connection!=='Connecting'
+  const empty=!state.lights.length&&!state.photo
+  const status=conflict?'Save conflict':dirty?'Pending save':saving?'Saving…':connection
+  elem('saved').textContent=status+' · '+linked+' linked here'
+  elem('haLights').textContent=linked?'Manage lights':'Home Assistant lights'
+  elem('haLights').disabled=!ready
+  elem('linkIntro').hidden=!empty
+  elem('introHint').textContent=!ready?'Checking Home Assistant…':directory.length?
+    'Select one Home Assistant entity per fixture. You can drag it into place.':
+    connection==='Offline'?'Discovery failed. Check Logs, then try again.':'Home Assistant returned no light entities.'
+  elem('linkFirst').textContent=directory.length?'Add lights':'Refresh discovery'
+  elem('linkFirst').disabled=!ready
+  elem('linkFirst').onclick=directory.length?imports:scan
+  elem('oldExamples').hidden=!state.lights.some(l=>isDemo(l.id))
+  elem('applyNow').hidden=page!=='Studio'||(!linked&&!workspace.preview)
+  elem('applyNow').textContent=busy?'Applying…':workspace.preview?'Preview only · Setup':'Apply frame'
   renderPlayback()
 }
 async function flushWorkspace(){
@@ -65,42 +78,80 @@ async function scan(){
     if(latestError.startsWith('Discovery'))reportError('')
   }catch(e){directory=[];connection='Offline';reportError('Discovery failed. '+e.message+' · Open Logs for details.')}
   updateStatus()
+  if(page==='Devices')manager()
+}
+function removeExamples(){
+  change(()=>{
+    state.lights=state.lights.filter(l=>!isDemo(l.id))
+    state.group='My layout'
+  })
+}
+function addDiscovered(index){
+  const device=directory[index]
+  if(device?.available)updateLayout([{device,checked:true}])
 }
 function imports(){
   if(!workspace)return location.reload()
-  modal('Home Assistant lights','<p>Check one entity per physical light. If multiple integrations expose it, choose one. Checked lights join the current layout. Unchecking one removes it from this layout.</p><button class="secondary full" id="rescan">Refresh discovery</button><input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">Update layout</button></div>')
-  let ids=new Map(Object.entries(bindings).map(([id,key])=>[key,+id]))
-  elem('rows').innerHTML=directory.map((d,i)=>{
-    let checked=state.lights.some(l=>ids.get(d.entity)===l.id)
-    return '<label class="haLight"><input type="checkbox" value="'+i+'" '+(checked?'checked':'')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+modeNames[d.mode]+' · '+(!d.available?'Unavailable':d.on?'On':'Off')+'</small></span></label>'
+  const devices=directory.slice()
+  modal('Home Assistant lights','<p>Check one entity per fixture. Uncheck to remove it from this layout. Adding lights sends no commands.</p><button class="bare" id="rescan">Refresh discovery</button><input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">Update layout</button></div>')
+  const active=new Set(state.lights.map(l=>bindings[l.id]))
+  elem('rows').innerHTML=devices.map((d,i)=>{
+    const checked=active.has(d.entity)
+    return '<label class="haLight"><input type="checkbox" value="'+i+'" '+(checked?'checked':d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+modeNames[d.mode]+' · '+(!d.available?'Unavailable':d.on?'On':'Off')+'</small></span></label>'
   }).join('')||'<p>No lights returned. Check the app logs and refresh.</p>'
   elem('findLight').oninput=e=>{for(let row of elem('rows').children)row.hidden=!row.textContent.toLowerCase().includes(e.target.value.toLowerCase())}
   elem('rescan').onclick=async()=>{closeModal();await scan();imports()}
-  elem('addSelected').onclick=()=>{
-    let boxes=Array.from(elem('rows').querySelectorAll('input'))
-    if(!boxes.length)return closeModal()
-    record()
-    for(let box of boxes){
-      let d=directory[+box.value],id=ids.get(d.entity)
-      if(!box.checked){if(id!==undefined)state.lights=state.lights.filter(l=>l.id!==id);continue}
-      if(id===undefined){
-        id=addModel(d.mode==='white'?2:1)
-        bindings[id]=d.entity
-        let p={...profileFor(id),name:d.name,mode:d.mode,kind:'point',leds:null,zones:1}
-        profiles[id]=p;routes[id]='Home Assistant';useProfile(id,p)
-      }
-      if(!state.lights.some(l=>l.id===id)){
-        let l=make(id);initLight(l,state.lights.length);state.lights.push(l)
-        let j=state.lights.filter(f=>bindings[f.id]).length-1
-        let pt=[.17+(j%3)*.33,.19+(Math.floor(j/3)%4)*.205],mid=center(l.path)
-        l.path=translate(l.path,pt[0]-mid[0],pt[1]-mid[1])
-      }
+  elem('addSelected').onclick=()=>updateLayout(Array.from(elem('rows').querySelectorAll('input'),
+    box=>({device:devices[+box.value],checked:box.checked})))
+}
+function updateLayout(choices){
+  if(!choices.length)return closeModal()
+  record()
+  const ids=new Map(Object.entries(bindings).map(([id,key])=>[key,+id]))
+  const removed=new Set(choices.filter(c=>!c.checked).map(c=>c.device.entity))
+  state.lights=state.lights.filter(l=>!removed.has(bindings[l.id]))
+  const added=[]
+  for(const {device:d,checked} of choices){
+    if(!checked)continue
+    let id=ids.get(d.entity)
+    if(id===undefined){
+      id=addModel(d.mode==='white'?2:1)
+      bindings[id]=d.entity
+      ids.set(d.entity,id)
+      let p={...profileFor(id),name:d.name,mode:d.mode,kind:'point',leds:null,zones:1}
+      profiles[id]=p;routes[id]='Home Assistant';useProfile(id,p)
     }
-    state.group='My layout'
-    workspaceStore.setItem('bindings',JSON.stringify(bindings))
-    workspaceStore.setItem('deviceProfilesV1',JSON.stringify(profiles))
-    persist();closeModal();storeLayout();go('Studio');flushWorkspace()
+    if(!state.lights.some(l=>l.id===id)){
+      const l=make(id)
+      state.lights.push(l)
+      added.push(l)
+    }
   }
+  state.group='My layout'
+  const total=state.lights.length
+  const columns=Math.max(1,Math.ceil(Math.sqrt(total*1.4)))
+  const rows=Math.ceil(total/columns)
+  for(const [j,l] of added.entries()){
+    const i=total-added.length+j
+    initLight(l,i)
+    const row=Math.floor(i/columns)
+    const count=Math.min(columns,total-row*columns)
+    const x=(i%columns+.5)/count,y=(row+.5)/rows
+    const mid=center(l.path)
+    l.path=translate(l.path,x-mid[0],y-mid[1])
+    // When adding a single fixture, avoid covering an existing central light.
+    const occupied=state.lights.slice(0,i).map(v=>center(v.path))
+    if(occupied.some(p=>dist(p,center(l.path))<.12)){
+      const sites=[[.2,.25],[.8,.25],[.2,.75],[.8,.75],[.5,.25],[.5,.75],[.2,.5],[.8,.5]]
+      const site=sites.find(q=>occupied.every(p=>dist(p,q)>.15))
+      const c=center(l.path)
+      if(site)l.path=translate(l.path,site[0]-c[0],site[1]-c[1])
+    }
+  }
+  if(added.length===1)selected=added[0].id
+  workspaceStore.setItem('bindings',JSON.stringify(bindings))
+  workspaceStore.setItem('deviceProfilesV1',JSON.stringify(profiles))
+  persist();closeModal();storeLayout();go('Studio');flushWorkspace()
 }
 async function diagnostics(){
   if(!workspace)return location.reload()
@@ -118,7 +169,7 @@ async function diagnostics(){
 let running={active:false,tracks:[]}, playbackRequest=0, monitorTimer, starting=false
 function renderPlayback(){
   const active=running.active
-  elem('stream').hidden=active||page!=='Studio'
+  elem('stream').hidden=active||page!=='Studio'||workspace.preview||!state.lights.some(l=>bindings[l.id])
   elem('stream').disabled=busy||starting
   elem('applyNow').disabled=busy||active||starting
   elem('playStatus').hidden=!active
@@ -226,7 +277,7 @@ function playbackDialog(){
 
 function confirmFrame(){
   if(!workspace||busy)return
-  if(workspace.preview)return modal('Preview only','<p>Discovery and editing are enabled. To control lights, turn off preview_only in LED Studio’s Home Assistant Configuration tab, save and restart the app.</p>')
+  if(workspace.preview)return modal('Preview only','<p>You can link lights and edit layouts without sending commands.</p><p>To control a light, open LED Studio’s Configuration tab in Home Assistant. Turn off preview_only, save, restart the app and reopen the editor.</p><p>Use Apply frame for a single change or Play on lights for an animation.</p>')
   let targets=[]
   state.lights.forEach((l,i)=>{
     let entity=bindings[l.id]

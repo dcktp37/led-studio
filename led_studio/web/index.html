@@ -42,12 +42,18 @@ input[type=color]{padding:0;border:none;width:100%;height:66px;border-radius:13p
 @media(max-width:380px){.tools .primary svg{display:none}.title #room{font-size:21px}.title .tools .icon{width:31px}.brightness{gap:7px}.palette .icon{width:33px}}
 </style><link rel="stylesheet" href="./layout.css"><link rel="stylesheet" href="./effects.css"><link rel="stylesheet" href="./ha.css"></head>
 <body><header><div><div class="brand"><div class="logo"><i></i><i></i><i></i><i></i><i></i></div>LED Studio</div><nav id="nav"></nav><button class="tag" id="info"></button></div></header>
-<main><section id="haRow"><button id="haLights" class="secondary" onclick="imports()">Home Assistant lights</button><button class="secondary" id="haLog" onclick="diagnostics()">Logs</button><span id="saved" role="status">Connecting…</span><button id="stream" class="primary" hidden onclick="playbackDialog()">Play on lights</button><button id="applyNow" class="secondary" onclick="confirmFrame()">Apply frame</button></section><section id="playStatus" hidden><button id="playing" onclick="showPlayback()"></button><button class="danger" id="stopStream" onclick="stopPlayback()">Stop playback</button></section><div id="errorBox" hidden></div><section id="studio">
-<div class="line title"><button id="room"></button><div class="tools" id="toolbar"></div></div>
+<main><section id="haRow"><button id="haLights" class="secondary" disabled onclick="imports()">Find lights</button><button class="secondary" id="haLog" onclick="diagnostics()">Logs</button><span id="saved" role="status">Connecting…</span><button id="stream" class="primary" hidden onclick="playbackDialog()">Play on lights</button><button id="applyNow" hidden class="secondary" onclick="confirmFrame()">Apply frame</button></section><section id="playStatus" hidden><button id="playing" onclick="showPlayback()"></button><button class="danger" id="stopStream" onclick="stopPlayback()">Stop playback</button></section><div id="errorBox" hidden></div><section id="studio">
+<div id="oldExamples" hidden><span>Sample lights are virtual.</span><button class="bare" onclick="removeExamples()">Remove samples</button></div>
+<div class="line title"><h1 id="room"></h1><div class="tools" id="toolbar"></div></div>
 <div class="grid"><section>
 <section id="viewport">
 <div class="line headtools"><div class="tools"><button id="background" onclick="backgroundMenu()"></button><button onclick="blank()" id="clear">Blank</button></div><div class="tools" id="viewtools"></div></div>
-<div id="stage"><div id="board"><canvas id="plan" aria-label="Lighting layout. Drag lights or strip handles to move them."></canvas></div></div>
+<div id="stage"><div id="board"><canvas id="plan" aria-label="Lighting layout. Drag lights or strip handles to move them."></canvas></div>
+<div id="linkIntro" hidden>
+  <strong>Choose your lights</strong>
+  <span id="introHint">Checking Home Assistant…</span>
+  <button id="linkFirst" class="primary" onclick="imports()">Add lights</button>
+</div></div>
 <div id="transport" hidden></div><div id="inspector"></div>
 <div id="tray"></div></section>
 <input type="file" accept="image/*" hidden id="upload">

@@ -1,0 +1,155 @@
+{
+  "group": "Living room",
+  "lights": [
+    {
+      "id": 0,
+      "on": true,
+      "level": 100,
+      "color": null,
+      "path": [
+        [
+          0.123,
+          0.5
+        ]
+      ],
+      "kind": "point",
+      "name": "Floor lamp",
+      "leds": null,
+      "zones": 1,
+      "flip": false,
+      "corner": 0,
+      "lengthMode": false
+    },
+    {
+      "id": 1,
+      "on": true,
+      "level": 100,
+      "color": null,
+      "path": [
+        [
+          0.313,
+          0.621
+        ],
+        [
+          0.313,
+          0.22899999999999998
+        ],
+        [
+          0.687,
+          0.22899999999999998
+        ],
+        [
+          0.687,
+          0.621
+        ]
+      ],
+      "kind": "tv3",
+      "name": "TV backlight",
+      "leds": null,
+      "zones": 1,
+      "flip": false,
+      "corner": 0
+    },
+    {
+      "id": 13,
+      "on": true,
+      "level": 100,
+      "color": null,
+      "path": [
+        [
+          0.246,
+          0.82
+        ],
+        [
+          0.754,
+          0.82
+        ]
+      ],
+      "kind": "strip",
+      "name": "Pixel strip",
+      "leds": 120,
+      "zones": 120,
+      "flip": false,
+      "corner": 0
+    },
+    {
+      "id": 3,
+      "on": true,
+      "level": 100,
+      "color": null,
+      "path": [
+        [
+          0.852,
+          0.713
+        ]
+      ],
+      "kind": "point",
+      "name": "Table lamp",
+      "leds": null,
+      "zones": 1,
+      "flip": false,
+      "corner": 0,
+      "lengthMode": false
+    },
+    {
+      "id": 4,
+      "on": true,
+      "level": 100,
+      "color": null,
+      "path": [
+        [
+          0.868,
+          0.254
+        ]
+      ],
+      "kind": "point",
+      "name": "Pendant",
+      "leds": null,
+      "zones": 1,
+      "flip": false,
+      "corner": 0,
+      "lengthMode": false
+    }
+  ],
+  "pal": -1,
+  "colors": [
+    {
+      "x": 0,
+      "c": "#ff244b"
+    },
+    {
+      "x": 0.16666666666666666,
+      "c": "#ffaa24"
+    },
+    {
+      "x": 0.3333333333333333,
+      "c": "#efff30"
+    },
+    {
+      "x": 0.5,
+      "c": "#10ed96"
+    },
+    {
+      "x": 0.6666666666666666,
+      "c": "#009eff"
+    },
+    {
+      "x": 0.8333333333333334,
+      "c": "#932bff"
+    },
+    {
+      "x": 1,
+      "c": "#ff244b"
+    }
+  ],
+  "level": 82,
+  "motion": {
+    "id": 0,
+    "speed": 1,
+    "scale": 1,
+    "reverse": false,
+    "opacity": 48,
+    "paused": false,
+    "phase": 0.378
+  }
+}

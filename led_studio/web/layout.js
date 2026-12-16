@@ -5,7 +5,7 @@ minus:'M5 12h14',grip:'M8 5h.3M8 12h.3M8 19h.3M15 5h.3M15 12h.3M15 19h.3',
 edit:'M4 16 16 4l4 4L8 20l-5 1zM13 7l4 4',trash:'M4 6h16M6 6l1 15h10l1-15M10 3h4M10 10v7m4-7v7'
 })
 const board=$('board'),stage=$('stage'),canvas=$('plan'),ctx=canvas.getContext('2d')
-let selected=1,zoom=1,photo=null,photoId=null,targets=[],gesture=null,frame=0,saveTimer,activeBend=null
+let selected=null,zoom=1,photo=null,photoId=null,targets=[],gesture=null,frame=0,saveTimer,activeBend=null
 const clamp=(n,a,b)=>Math.max(a,Math.min(n,b)),dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])
 const here=()=>state.lights.findIndex(l=>l.id===selected)
 const midX=l=>l.path?l.path.reduce((s,p)=>s+p[0],0)/l.path.length:.5
@@ -25,7 +25,7 @@ function saveDraft(){
 clearTimeout(saveTimer)
 saveTimer=setTimeout(storeLayout,130)}
 function storeLayout(){
-try{workspaceStore.setItem('ledExtras',JSON.stringify(data.slice(14).map(d=>d.template)));workspaceStore.setItem('ledDraft2',snapshot())}
+try{workspaceStore.setItem('ledExtras',JSON.stringify(data.slice(legacyCount).map(d=>d.template)));workspaceStore.setItem('ledDraft2',snapshot())}
 catch{toast('Browser storage full. This draft is temporary.')}}
 window.addEventListener('pagehide',storeLayout)
 function label(l){return data[l.id].name}
@@ -46,11 +46,11 @@ function clearCanvas(){closeModal();change(()=>{state.group='My layout';state.li
 function layoutTools(){
 $('background').innerHTML=icon('photo')+(state.photo?'Photo':'Add photo')
 $('viewtools').innerHTML=btn('minus','Zoom out','scaleView(-.5)',zoom<=1)+'<button class="zoomValue" title="Fit layout" onclick="scaleView(1-zoom)">'+Math.round(zoom*100)+'%</button>'+btn('plus','Zoom in','scaleView(.5)',zoom>=4)+btn(visible?'eye':'hide',visible?'Hide labels':'Show labels','markers()')+btn(large?'close':'expand',large?'Exit full screen':'Full screen','expand()')
-$('tray').innerHTML='<small>Drag or tap</small>'+types.map(([n,ic],i)=>'<button onpointerdown="take(event,null,'+i+')" onclick="tapTemplate(event,'+i+')">'+icon(ic)+n+'</button>').join('')+'<button onclick="pickLights()">'+icon('plus')+'Existing</button>'
+$('tray').innerHTML='<small>Virtual</small>'+types.map(([n,ic],i)=>'<button onpointerdown="take(event,null,'+i+')" onclick="tapTemplate(event,'+i+')">'+icon(ic)+n+'</button>').join('')+'<button onclick="pickLights()">'+icon('plus')+'Existing</button>'
 fit();inspect()}
 function inspect(){
 let i=here(),l=state.lights[i]
-$('inspector').innerHTML=!l?'<span>'+(state.lights.length?'Drag lights to position them. Tap a light to edit.':'Tap or drag a device below to start.')+'</span>': '<div style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(label(l))+'</b><small>'+(l.path.length>1?(l.leds?l.leds+' LEDs':'LED count unset')+' · '+l.zones+(l.zones===1?' zone':' zones'):data[l.id].model)+'</small></div><div class="mini">'+(!isFrame(l.kind)&&l.path.length>2&&activeBend>0&&activeBend<l.path.length-1?btn('minus','Remove bend','deleteBend()'):'')+'<button onclick="configure('+i+')">'+icon('edit')+'Device'+'</button><button onclick="transformLight('+i+')">Layout</button><button onclick="light('+i+')">Light</button>'+btn('trash','Remove from layout','removeLight()')+'</div>'
+$('inspector').innerHTML=!l?'<span>'+(state.lights.length?'Drag lights to position them. Tap a light to edit.':'Add a Home Assistant light or try a virtual device.')+'</span>': '<div style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(label(l))+'</b><small>'+(l.path.length>1?(l.leds?l.leds+' LEDs':'LED count unset')+' · '+l.zones+(l.zones===1?' zone':' zones'):esc(bindings[l.id]||'Virtual'))+'</small></div><div class="mini">'+(!isFrame(l.kind)&&l.path.length>2&&activeBend>0&&activeBend<l.path.length-1?btn('minus','Remove bend','deleteBend()'):'')+'<button onclick="configure('+i+')">'+icon('edit')+'Device'+'</button><button onclick="transformLight('+i+')">Layout</button><button onclick="light('+i+')">Light</button>'+btn('trash','Remove from layout','removeLight()')+'</div>'
 }
 function deleteBend(){change(()=>{state.lights[here()].path.splice(activeBend,1);activeBend=null})}
 function removeLight(){if(here()>=0)change(()=>{state.lights.splice(here(),1);selected=null;state.group='My layout'})}
@@ -74,11 +74,11 @@ function renderBoard(){
 frame=0;const w=board.clientWidth,h=board.clientHeight;if(!w||!h)return
 ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);ctx.clearRect(0,0,w,h)
 if(photo){ctx.drawImage(photo,0,0,w,h);ctx.fillStyle='#0808143d';ctx.fillRect(0,0,w,h)}
-if(state.motion)paintField(ctx,w,h)
+if(state.motion&&(state.lights.length||photo))paintField(ctx,w,h)
 targets=[]
 function dot([x,y],r,color,outline,width=1.5){ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=color;ctx.fill();if(outline){ctx.lineWidth=width;ctx.strokeStyle=outline;ctx.stroke()}}
 function text(t,x,y,c='#fff',size=13){ctx.fillStyle=c;ctx.font='550 '+size+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,x,y)}
-if(!state.lights.length&&!photo){text('Place your lights',w/2,h/2-13,'#e4deff',18);text('Drag from below or add a device',w/2,h/2+16,'#a9a5b9',14)}
+if(!state.lights.length&&!photo)return
 const symbols=[]
 state.lights.forEach((l,i)=>{
 let pts=l.path.map(([x,y])=>[x*w,y*h]),o=output(i),sel=l.id===selected,strip=pts.length>1
@@ -111,8 +111,8 @@ if(!isFrame(l.kind)&&j&&dist(p,pts[j-1])>60){let m=p.map((v,k)=>(v+pts[j-1][k])/
 ctx.restore()
 if(visible){
 let center=strip?linePoint(pts,.5):pts[0],name=label(l)
-if(w<530)name=name.replace('TV backlight','TV').replace('Floor lamp','Floor lamp').replace('Table lamp','Lamp')
-let t=name+(strip&&l.leds?' · '+l.leds+' LEDs':''),size=w<530?12:13
+if(w<530&&!bindings[l.id])name=name.replace('TV backlight','TV').replace('Table lamp','Lamp')
+let t=(bindings[l.id]?'':'Virtual · ')+name+(strip&&l.leds?' · '+l.leds+' LEDs':''),size=w<530?12:13
 ctx.font='550 '+size+'px system-ui'
 let length=Math.min(w-6,ctx.measureText(t).width+20),x=clamp(center[0],length/2+2,w-length/2-2),y=clamp(center[1]+(strip?(center[1]<h*.5?-32:32):36),15,h-15)
 ctx.fillStyle=sel?'#322943f5':'#1f1f29ed';ctx.beginPath();ctx.roundRect(x-length/2,y-13,length,26,8);ctx.fill();ctx.lineWidth=1;ctx.strokeStyle=sel?'#ae92e7':'#ffffff1f';ctx.stroke();text(t,x,y,sel?'#e7dbff':'#e0dfe7',size);targets.push({i,rect:[x,y,length]})
