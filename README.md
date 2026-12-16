@@ -1,8 +1,8 @@
 # LED Studio
 
-A touch-friendly Home Assistant app for arranging lights on a shared canvas. Select **Add lights** to choose real entities from Home Assistant, then place them on a blank grid or room photo. Drag fixtures into position, design a palette, preview motion and run an animated scene on selected local or Home Assistant lights after you close the editor.
+A touch-friendly Home Assistant app for arranging lights on a shared canvas. Select **Add lights** to choose discovered lights, then place them on a blank grid or room photo. Drag fixtures into position, design a palette, preview motion and run an animated scene on selected local or Home Assistant lights after you close the editor.
 
-**0.1.0-alpha.7** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
+**0.1.0-alpha.8** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
 
 [![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdcktp37%2Fled-studio)
 
@@ -19,7 +19,7 @@ The app uses host networking for Govee multicast discovery. Its web UI binds onl
 
 ## Current scope
 
-- Under **Devices → Govee LAN → Scan LAN**, add a light or use **Configure → Control path** on an existing fixture. Standard LAN supports whole-light color, brightness and power. Experimental DreamView streams 2–64 spatial samples on compatible firmware. A LAN reply alone cannot establish zone support. Home Assistant routes, including Matter, are manual alternatives.
+- Choose a light in **Add lights**. LED Studio matches Govee controllers by model and full identifier, prefers LAN and applies known shapes. **Devices → Scan details** shows the matches. Standard LAN supports whole-light color, brightness and power. Experimental DreamView streams 2–64 spatial samples on compatible firmware. A LAN reply alone cannot establish zone support. Home Assistant routes, including Matter, are manual alternatives.
 - Discover color lights by their reported capabilities. Optionally include tunable whites and dimmers. Switch-only entities stay out of discovery.
 - Choose a bulb, strip, bar, three-band wall light or TV outline. Each zone samples the shared canvas. Send a blend, follow one sample, or assign a separate Home Assistant color entity per zone.
 - Save layouts, device profiles and scenes in the app. Photos stay in the browser.
@@ -27,7 +27,7 @@ The app uses host networking for Govee multicast discovery. Its web UI binds onl
 - Choose **Apply frame** to send a single snapshot or trigger an effect exposed by a light. This works independently of the background player.
 - Import WLED preset files, preview supported effects and export an approximate native command. Direct slot recall requires a reachable controller and browser permission.
 
-Automatic duplicate merging, native HA scene creation, per-pixel hardware output and automatic WLED preset writes are outside this alpha.
+Merging devices with no shared identifier, native HA scene creation, per-pixel hardware output and automatic WLED preset writes are outside this alpha.
 
 ## Development
 

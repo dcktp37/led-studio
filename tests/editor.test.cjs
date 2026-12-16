@@ -37,6 +37,7 @@ function editor(){
       case './api/playback':
         result={active:false,tracks:[]}
         break
+      case './api/govee': result=[];break
       case './api/lights':
         result=[{entity:'light.wall',name:'Wall <test>',mode:'rgb',available:true}]
         break
@@ -189,6 +190,43 @@ function editor(){
   app.run("p.kind='tv4';p.corner=1;p.zones=12;syncLight(testLight);const tvMap=lightMap(testLight,0)")
   assert.equal(app.run("dist(tvMap.at(0),testLight.path[1])<1e-9"),true)
   assert.equal(app.run("p.flip=true;syncLight(testLight);dist(tvMap.position(0),lightMap(testLight,0).position(11))<1e-9"),true)
+  // Simulate two identical wall lights and four local controllers.
+  workspace={rev:0,data:{},preview:true}
+  app=editor()
+  await app.start()
+  app.run(`
+    addDiscovered(0)
+    const placed=state.lights[0],original=placed.path[0].slice()
+    const lan=(model,id)=>({model,entity:'govee.'+id,name:'A light',mode:'rgb',available:true})
+    lanLights=[lan('H707C','roof'),lan('H7075','side'),lan('H61E0','strip'),lan('H6167','tv')]
+    directory[0].model='H7075'
+    directory[0].lanKey='govee.front'
+    directory.push({...directory[0],entity:'light.side',lanKey:'govee.side'})
+    reconcileFixtures()
+  `)
+  assert.equal(app.run('placed.kind'),'wall')
+  assert.equal(app.run('placed.zones'),3)
+  assert.equal(app.run('dist(center(placed.path),original)<1e-8'),true)
+  assert.equal(app.run('routed(placed.id)'),'light.wall')
+  assert.equal(app.run('fixtureList().length'),5)
+  app.run("updateLayout(fixtureList().filter(d=>d.entity!==bindings[placed.id]).map(device=>({device,checked:true})))")
+  assert.equal(app.run("state.lights.map(l=>l.kind).join()"),'wall,wall,strip,strip,tv4')
+  assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'3,3,24,15,10')
+  assert.equal(app.run("outputLinks().map(t=>t.entity).join()"),'light.wall,govee.side,govee.roof,govee.strip,govee.tv')
+  app.run(`
+    lanLights.push(lan('H7075','front'))
+    reconcileFixtures()
+    placed.path=[[.23,.6],[.77,.6]]
+    profiles[placed.id].flip=true
+    prepareLayout()
+    reconcileFixtures()
+  `)
+  assert.equal(app.run('routed(placed.id)'),'govee.front')
+  assert.equal(app.run('placed.flip&&placed.path[0][0]===.23'),true)
+  app.run('lanLights=[];reconcileFixtures()')
+  assert.equal(app.run('routed(placed.id)'),'govee.front')
+  assert.equal(calls.length,2)
+  console.log('Passed automatic discovery, geometry, routing and two identical fixtures')
   console.log('Passed zone sampling, movement, rotation, TV reversal, per-zone frames and playback')
   console.log('Passed editor initialization, import, preview guard, reload, scene recall and confirmed output')
 })().catch(e=>{console.error(e);process.exitCode=1})

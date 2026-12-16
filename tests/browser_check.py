@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_server import FakeCore, row, s
 import json
 
-with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync_playwright() as pw:
+with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patch.object(s.govee, "discover", return_value={}), sync_playwright() as pw:
     ha = FakeCore()
     ha.states.extend(row('fixture_'+str(i), 'rgb', 'unavailable' if i<6 else 'off') for i in range(29))
     ha.models = [["light.fixture_8","Outdoor Wall Light","H7075"]]
@@ -72,7 +72,13 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     assert page.evaluate("Math.abs(state.lights[0].path[0][1]-state.lights[0].path[1][1])<.001")
     assert not ha.calls
     page.close()
-    # A new fixture with a known model starts with the right geometry.
+    # A real parent and three numbered segment entities on the same device.
+    original_models = ha.models
+    original_states = ha.states.copy()
+    segments = ['fixture_8_segment_%03d' % z for z in (2, 0, 1)]
+    ha.states += [row(name, 'rgb') for name in segments]
+    ha.models = [['light.'+name,'Outdoor Wall Light','H7075','one-device',[], '']
+                 for name in ['fixture_8', *segments]]
     http.studio = s.Studio(path / 'model',ha)
     http.studio.preview = False
     page = browser.new_page(viewport={"width":390,"height":844}, has_touch=True, is_mobile=True)
@@ -83,12 +89,14 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     page.fill("#findLight","H7075")
     page.check("#rows input")
     page.click("#addSelected")
-    page.wait_for_selector("#samples .sent:has-text('Blend')")
+    page.wait_for_selector("#inspector:has-text('Separate outputs')")
     page.click('#canvasDirection')
     page.click("#inspector .shapeAction")
-    page.select_option("#sendMode","split")
-    for i in range(3):
-        page.select_option(f'[data-zone="{i}"]', "light.fixture_"+str(10+i))
+    assert not page.locator("#advanced").evaluate("(d)=>d.open")
+    assert page.input_value("#kind") == "wall"
+    assert page.input_value("#sendMode") == "split"
+    assert [page.input_value(f'[data-zone="{i}"]') for i in range(3)] == [
+        "light.fixture_8_segment_%03d" % i for i in range(3)]
     page.click("#profile .primary")
     page.click("#applyNow")
     page.click("#sendNow")
@@ -103,6 +111,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     assert page.is_disabled("#playNow")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.close()
+    ha.models, ha.states = original_models, original_states
     # Upgrade an auto-saved sample room. No manual clearing should be needed.
     other=path / 'upgrade'
     http.studio = s.Studio(other,ha)
@@ -168,13 +177,20 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     page.click("nav button:text('Scenes')")
     page.wait_for_selector("#other:has-text('Test scene')")
     from test_govee import KEY, LIGHT
+    ha.models = original_models + [
+        ["light.wall", "H7075", "", "wall", [["goveelife","AA:BB:CC:DD:EE:FF:01:02"]], ""],
+        ["light.fixture_9", "H7075", "", "side", [["goveelife","FF:BB:CC:DD:EE:FF:01:02"]], ""]]
+    http.studio.lan = s.govee.Directory()
     before = len(ha.calls)
     with patch.object(s.govee, 'discover', return_value={KEY: LIGHT}), patch.object(s.govee, 'transmit') as send:
+        page.reload()
+        page.wait_for_selector("#saved:has-text('31 color')")
         page.click("nav button:text('Devices')")
-        page.click("#scanLan")
-        page.wait_for_selector("#other:has-text('Govee H7075')")
+        page.wait_for_selector("#deviceCards:has-text('Govee LAN')")
+        assert page.locator("#foundList:has-text('Govee H7075')").count()==0
         page.locator("#deviceCards .mapView").first.click()
-        page.select_option("#source", KEY)
+        assert not page.locator("#advanced").evaluate("(d)=>d.open")
+        assert page.input_value("#source")==KEY
         assert page.input_value("#kind") == "wall"
         assert page.locator("#sendMode option[value=split]").count() == 0
         page.click("#profile .primary")

@@ -44,7 +44,7 @@ function filterControl(id){
   return '<label class="otherModes"><input type="checkbox" id="'+id+'" '+(includeWhite?'checked':'')+'>Include tunable whites and dimmers</label>'
 }
 function countLights(){
-  const shown=directory.filter(visibleLight)
+  const shown=fixtureList().filter(visibleLight)
   connection=shown.length+(includeWhite?' found':' color')+' · '+shown.filter(d=>d.available).length+' available'
 }
 function setWhiteFilter(enabled){
@@ -57,19 +57,19 @@ function setWhiteFilter(enabled){
 function updateStatus(){
   if(!workspace)return
   const linked=state.lights.filter(l=>bindings[l.id]).length
-  const ready=connection!=='Connecting'
+  const ready=!lanScanning&&connection!=='Connecting',found=ready?fixtureList():[]
   const empty=!state.lights.length&&!state.photo
   const status=conflict?'Save conflict':dirty?'Pending save':saving?'Saving…':connection
   elem('saved').textContent=status+' · '+linked+' linked here'
-  elem('haLights').textContent=linked?'Manage lights':'Home Assistant lights'
+  elem('haLights').textContent=linked?'Manage lights':'Add lights'
   elem('haLights').disabled=!ready
   elem('linkIntro').hidden=!empty
-  elem('introHint').textContent=!ready?'Checking Home Assistant…':directory.length?
-    (directory.some(visibleLight)?'Select one Home Assistant entity per fixture. You can drag it into place.':'No color lights detected. Open Add lights to include tunable whites and dimmers.'):
+  elem('introHint').textContent=!ready?'Finding lights…':found.length?
+    (found.some(visibleLight)?'Choose lights and drag them into place. Known models are set up automatically.':'No color lights detected. Open Add lights to include tunable whites and dimmers.'):
     connection==='Offline'?'Discovery failed. Check Logs, then try again.':'No compatible lights found. Switch-only lights are hidden.'
-  elem('linkFirst').textContent=directory.length?'Add lights':'Refresh discovery'
+  elem('linkFirst').textContent=found.length?'Add lights':'Refresh discovery'
   elem('linkFirst').disabled=!ready
-  elem('linkFirst').onclick=directory.length?imports:scan
+  elem('linkFirst').onclick=found.length?imports:scan
   elem('oldExamples').hidden=!state.lights.some(l=>isDemo(l.id))
   elem('applyNow').hidden=page!=='Studio'||(!linked&&!workspace.preview)
   elem('applyNow').textContent=busy?'Applying…':workspace.preview?'Preview only · Setup':'Apply frame'
@@ -106,29 +106,22 @@ function routeName(key){
   const d=lookup(key)
   return d?d.name+' · '+d.ip:'Govee LAN · '+key.slice(-6)+' · Scan again'
 }
-async function scanLan(){
+async function scan(){
   if(lanScanning)return
   lanScanning=true
-  if(page==='Devices')manager()
-  try{
-    lanLights=await api('govee',{})
-    lanMessage=lanLights.length?'Match the device by model and address. For an existing light, open Configure below and change Control path.':'No color lights replied. Check LAN Control and use the same local network as Home Assistant.'
-  }catch(e){lanLights=[];lanMessage=e.message}
-  finally{
-    lanScanning=false
-    if(page==='Devices')manager()
-    else if(page==='Studio')inspect()
-  }
-}
-async function scan(){
-  try{
-    directory=await api('lights')
-    countLights()
-    if(latestError.startsWith('Discovery'))reportError('')
-  }catch(e){directory=[];connection='Offline';reportError('Discovery failed. '+e.message+' · Open Logs for details.')}
   updateStatus()
   if(page==='Devices')manager()
-  else if(page==='Studio')inspect()
+  // Discovery is read-only, including in preview mode. Either service can work alone.
+  const [home,lan]=await Promise.allSettled([api('lights'),api('govee',{})])
+  directory=home.value||[]
+  lanLights=lan.value||[]
+  lanMessage=lan.reason?.message||(lanLights.length?'':'No LAN replies. Check LAN Control in Govee Home.')
+  lanScanning=false
+  reconcileFixtures()
+  countLights()
+  if(home.status==='rejected')reportError('Discovery failed. '+home.reason.message+' · Home Assistant lights unavailable.')
+  else if(latestError.startsWith('Discovery'))reportError('')
+  render()
 }
 function removeExamples(){
   change(()=>{
@@ -137,22 +130,23 @@ function removeExamples(){
   })
 }
 function addDiscovered(index){
-  const device=directory[index]
+  const device=fixtureList()[index]
   if(device?.available&&visibleLight(device))updateLayout([{device,checked:true}])
 }
 function imports(){
+  if(lanScanning)return toast('Finding lights…')
   if(!workspace)return location.reload()
-  const devices=directory.slice()
+  const devices=fixtureList()
   const active=new Set(state.lights.map(l=>bindings[l.id]))
   const checked=new Set(active)
-  modal('Home Assistant lights','<p>Choose one entity per fixture. Only color lights are shown by default.</p><button class="bare" id="rescan">Refresh discovery</button>'+filterControl('pickerWhite')+'<input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">Update layout</button></div>')
+  modal('Add lights','<p>Choose the lights for this layout. Matched Govee lights use LAN automatically.</p><button class="bare" id="rescan">Refresh discovery</button>'+filterControl('pickerWhite')+'<input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">Update layout</button></div>')
   const list=elem('rows')
   function drawChoices(){
     const query=(elem('findLight').value||'').trim().toLowerCase()
     list.innerHTML=devices.map((d,i)=>{
       if(!visibleLight(d)||!(d.name+' '+d.entity+' '+(d.model||'')).toLowerCase().includes(query))return ''
       const selected=checked.has(d.entity)
-      return '<label class="haLight"><input type="checkbox" value="'+i+'" '+(selected?'checked':d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+esc(capability(d))+' · '+(!d.available?'Unavailable':d.on?'On':'Off')+'</small></span></label>'
+      return '<label class="haLight"><input type="checkbox" value="'+i+'" '+(selected?'checked':d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+esc(fixtureDescription(d))+' · '+(!d.available?'Unavailable':d.on==null?'Found':d.on?'On':'Off')+'</small></span></label>'
     }).join('')||'<p>'+(query?'No matching lights.':devices.length?'No color lights found. Try including tunable whites and dimmers.':'No compatible lights found. Switch-only lights are hidden.')+'</p>'
     list.scrollTop=0
   }
@@ -185,9 +179,9 @@ function updateLayout(choices){
       id=addModel(d.mode==='white'?2:1)
       bindings[id]=d.entity
       ids.set(d.entity,id)
-      const kind=d.mode==='rgb'&&suggestedKind(d)||'point'
+      const kind='point'
       let p={...profileFor(id),name:d.name,mode:d.mode,kind,leds:null,zones:defaultSamples(kind)}
-      profiles[id]=p;routes[id]=localKey(d.entity)?'Govee LAN':'Home Assistant';useProfile(id,p)
+      profiles[id]=p;routes[id]='Home Assistant';useProfile(id,p);autoProfile(id,d)
     }
     if(!state.lights.some(l=>l.id===id)){
       const l=make(id)
@@ -238,8 +232,8 @@ let running={active:false,tracks:[]}, playbackRequest=0, monitorTimer, starting=
 function renderPlayback(){
   const active=running.active
   elem('stream').hidden=active||page!=='Studio'||workspace.preview||!state.lights.some(l=>bindings[l.id])
-  elem('stream').disabled=busy||starting
-  elem('applyNow').disabled=busy||active||starting
+  elem('stream').disabled=busy||starting||lanScanning
+  elem('applyNow').disabled=busy||active||starting||lanScanning
   elem('playStatus').hidden=!active
   elem('stopStream').disabled=running.stopping
   if(active){
@@ -310,7 +304,7 @@ function sampleCycle(selections,duration){
   return {action:'start',targets,duration,period_ms:Math.round(8500/m.speed)}
 }
 function playbackDialog(){
-  if(!workspace||busy||starting)return
+  if(!workspace||busy||starting||lanScanning)return
   if(workspace.preview)return modal('Play on lights','<p>Preview only is enabled. To run a scene after closing the editor, turn off preview_only in the app configuration, save, restart and reopen. Lights still default to Skip.</p>')
   if(!state.motion)return modal('Play on lights','<p>Choose a motion palette or select Animate my palette first.</p>')
   let linked=outputLinks()
@@ -320,19 +314,19 @@ function playbackDialog(){
   const rows=linked.map((t,index)=>{
     const {l,entity,i}=t,d=lookup(entity)
     const choices=localKey(entity)&&l.zones>=2&&l.zones<=64?
-      [...rates,[200,'DreamView · 5 fps'],[100,'DreamView · 10 fps'],[50,'DreamView · 20 fps']]:rates
+      [rates[0],[200,'Animate zones · 5 fps'],[100,'Animate zones · 10 fps'],[50,'Animate zones · 20 fps'],...rates.slice(1)]:rates
     let reason=!d?.available?'Unavailable':!['rgb','white'].includes(d.mode)?'Power or dimming only':
       d.mode!==data[l.id].mode?'Device capabilities changed':!Math.round(output(i).v)?'Off in scene':
       l.color||l.k?'Fixed color · choose Follow palette':''
     if(!reason)t.mode=d.mode
-    return '<label class="rateRow"><span>'+esc(label(l))+(t.zone==null?'':' · Zone '+(t.zone+1))+'<small>'+esc(routeName(entity))+'</small><small>'+
+    return '<label class="rateRow"><span>'+esc(label(l))+(t.zone==null?'':' · Zone '+(t.zone+1))+'<small>'+esc(localKey(entity)?setupSummary(l.id):routeName(entity))+'</small><small>'+
       (reason||((d.mode==='white'?'White':'Color')+(d.transition?' · Smooth transitions':'')))+'</small></span>'+
       (reason?'':'<select id="rate'+index+'" aria-label="Update interval for '+esc(entity)+'">'+
         choices.map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select>')+'</label>'
   }).join('')
   modal('Play on lights','<p><b>'+esc(currentTitle())+'</b> · Runs on your HA server, even when you close the app. Only selected lights will turn on.</p>'+
     '<p>Choose local lights or mapped zones. Leave cloud devices on Skip. Repeated commands may override manual controls and automations.</p>'+
-    (linked.some(t=>localKey(t.entity))?'<p>Govee LAN sends one color. Experimental DreamView streams all 2–64 mapped zones on compatible devices. Try 5 fps first. Some models ignore it.</p>':'')+
+    (linked.some(t=>localKey(t.entity))?'<p>Choose Animate zones to try experimental DreamView. Start at 5 fps. Timed intervals send one color to the entire light.</p>':'')+
     '<div id="rateList">'+rows+'</div><label for="runTime" class="field">Stop after</label>'+
     '<select id="runTime"><option value="30">30 seconds · Test</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600">1 hour</option><option value="0">Run until stopped</option></select>'+
     '<p id="rateTotal" role="status"></p><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" id="playNow">Start playback</button></div>')
@@ -356,7 +350,7 @@ function playbackDialog(){
 }
 
 function confirmFrame(){
-  if(!workspace||busy)return
+  if(!workspace||busy||lanScanning)return
   if(workspace.preview)return modal('Preview only','<p>You can link lights and edit layouts without sending commands.</p><p>To control a light, open LED Studio’s Configuration tab in Home Assistant. Turn off preview_only, save, restart the app and reopen the editor.</p><p>Use Apply frame for a single change or Play on lights for an animation.</p>')
   const links=outputLinks()
   if(!links)return
@@ -387,7 +381,7 @@ async function startStudio(){
   try{
     workspace=await api('workspace')
     bindings=JSON.parse(workspace.data.bindings||'{}')
-    for(let name of ['studio','layout','devices','effects','spatial','wled']){
+    for(let name of ['studio','layout','devices','effects','spatial','fixtures','wled']){
       await new Promise((resolve,reject)=>{
         let script=document.createElement('script')
         script.onload=resolve;script.onerror=()=>reject(Error('Could not load '+name))
@@ -396,7 +390,7 @@ async function startStudio(){
     }
     // Observe only after the first render has initialized all device paths and effects.
     new ResizeObserver(fit).observe(stage)
-    await Promise.all([scan(),checkPlayback(),Object.keys(bindings).some(id=>localKey(routed(id)))?scanLan():null])
+    await Promise.all([scan(),checkPlayback()])
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!starting)checkPlayback()})
   }catch(e){reportError('LED Studio could not start. '+e.message+' · Reload the app or check the Supervisor log.')}
 }

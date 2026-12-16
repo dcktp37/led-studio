@@ -20,7 +20,7 @@ if __package__:
 else:
     import govee
 
-VERSION = "0.1.0-alpha.7"
+VERSION = "0.1.0-alpha.8"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")
@@ -86,6 +86,49 @@ def parse_light(row):
     return dict(model=model[:128], transition=bool(flags & 32), effects=effects, entity=key, name=str(a.get("friendly_name") or key)[:100],
                 mode=kind, color_modes=sorted(modes & RGB), available=row.get("state") in ("on", "off"),
                 on=row.get("state") == "on", minK=min(low, high), maxK=max(low, high))
+
+
+def attach_registry(lights, rows):
+    """Enrich the UI directory. Never export raw registry IDs or serial numbers."""
+    by_key = {d["entity"]: d for d in lights}
+    groups = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) < 3 or not all(isinstance(v, str) for v in row[:3]):
+            continue
+        d = by_key.get(row[0])
+        if d is None:
+            continue
+        d["model"] = " ".join(dict.fromkeys(v for v in row[1:3] + [d["model"]] if v))[:128]
+        if len(row) != 6 or d["mode"] != "rgb":
+            continue
+        registry, identifiers, serial = row[3:]
+        if isinstance(registry, str) and registry:
+            groups[d["entity"]] = registry
+        models = set(re.findall(r"\bH[0-9][A-Z0-9]{3,5}\b", d["model"].upper()))
+        if len(models) != 1 or not isinstance(identifiers, list):
+            continue
+        sku = models.pop()
+        ids = [v[1] for v in identifiers if isinstance(v, list) and len(v) == 2 and
+               v[0] in ("goveelife", "govee_light_local", "govee")]
+        matches = {key for value in ids + [serial] if (key := govee.device_key(sku, value))}
+        if len(matches) == 1:
+            d["lanKey"] = matches.pop()
+
+    # A common name alone cannot prove two lights belong to the same fixture.
+    parts = {}
+    for entity, group in groups.items():
+        match = re.fullmatch(r"(.+)_segment_(\d{1,4})", entity)
+        if match and groups.get(match[1]) == group:
+            parts.setdefault(match[1], []).append((int(match[2]), entity))
+    for parent, pairs in parts.items():
+        pairs.sort()
+        first = pairs[0][0]
+        if (2 <= len(pairs) <= 32 and first in (0, 1) and
+                all(n == i + first for i, (n, _) in enumerate(pairs))):
+            by_key[parent]["segments"] = [key for _, key in pairs]
+            for _, key in pairs:
+                by_key[key]["segmentOf"] = parent
+                by_key[key].pop("lanKey", None)
 
 
 def command(source, device):
@@ -393,7 +436,10 @@ class Studio:
         query = """{% set ns = namespace(rows=[]) %}
         {% for s in states.light %}
         {% set ns.rows = ns.rows + [[s.entity_id,device_attr(s.entity_id,'model') or '',
-                                      device_attr(s.entity_id,'model_id') or '']] %}
+                                      device_attr(s.entity_id,'model_id') or '',
+                                      device_id(s.entity_id) or '',
+                                      (device_attr(s.entity_id,'identifiers') or []) | list,
+                                      device_attr(s.entity_id,'serial_number') or '']] %}
         {% endfor %}{{ ns.rows | to_json }}"""
         try:
             rows = self.ha("template", {"template": query})
@@ -402,12 +448,10 @@ class Studio:
             return
         if not isinstance(rows, list):
             return
-        by_key = {d["entity"]: d for d in lights}
-        for row in rows:
-            if isinstance(row, list) and len(row) == 3 and all(isinstance(v, str) for v in row):
-                d = by_key.get(row[0])
-                if d is not None:
-                    d["model"] = " ".join(dict.fromkeys(v for v in row[1:] + [d["model"]] if v))[:128]
+        attach_registry(lights, rows)
+        event(logging.INFO, "registry_profiles",
+              identities=sum("lanKey" in d for d in lights),
+              segmented=sum("segments" in d for d in lights))
 
     def lights(self, *, for_output=False, include_models=False):
         start = time.monotonic()

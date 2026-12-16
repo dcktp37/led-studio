@@ -1,3 +1,10 @@
+## 0.1.0-alpha.8
+
+- Discover Home Assistant and Govee LAN lights together. Choose a light once. Exact device matches use LAN automatically, including previously placed fixtures.
+- Recognize H7075 wall lights, H707C rooflines, H61E0 strips, H6167 and H6199 TV backlights and H6076 floor lamps. Upgrade default bulb shapes in place.
+- Group numbered RGB segments from the same registered device. Keep manual controls under **Advanced settings** for recognized fixtures.
+- Use **Devices → Scan details** to review the matches. Two lights with the same model stay separate unless they share the full device identity.
+
 ## 0.1.0-alpha.7
 
 - Add direct Govee discovery under **Devices → Scan LAN**. Choose **Configure → Control path** to pair an existing light without adding a duplicate.

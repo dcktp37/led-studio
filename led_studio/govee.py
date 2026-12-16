@@ -32,6 +32,16 @@ def bands(colors):
     return dream(0xb0, payload)
 
 
+def device_key(sku, device):
+    """Use the full controller ID on both transports. Never match on a suffix."""
+    if not isinstance(device, str) or not isinstance(sku, str):
+        return None
+    serial = device.strip().replace(":", "").replace("-", "").upper()
+    if not re.fullmatch("[0-9A-F]{12}|[0-9A-F]{16}", serial) or not re.fullmatch("H[A-Z0-9]{4,6}", sku):
+        return None
+    return "govee." + sha256((sku + "/" + serial).encode()).hexdigest()[:16]
+
+
 def parse_reply(raw, source):
     try:
         ip = IPv4Address(source)
@@ -49,9 +59,9 @@ def parse_reply(raw, source):
             return None
         serial = data["device"].replace(":", "").replace("-", "").upper()
         sku = data["sku"].strip().upper()
-        if not re.fullmatch("[0-9A-F]{12}|[0-9A-F]{16}", serial) or not re.fullmatch("H[A-Z0-9]{4,6}", sku):
+        key = device_key(sku, serial)
+        if not key:
             return None
-        key = "govee." + sha256((sku + "/" + serial).encode()).hexdigest()[:16]
         return "scan", dict(entity=key, ip=source, model=sku, mode="rgb",
                             name=f"Govee {sku} · {serial[-4:]}", color_modes=["rgb"],
                             transition=False, effects=[], available=True, on=None)

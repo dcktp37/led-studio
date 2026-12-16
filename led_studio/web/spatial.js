@@ -77,10 +77,6 @@ Object.assign(shapes,{
   straight:'M2 10h20v4H2zM6 10v4m4-4v4m4-4v4m4-4v4',
   openTV:'M3 19V5h18v14'
 })
-function suggestedKind(d){
-  const match=(d?.model||'').toUpperCase().match(/\b(H7075|H6076|H6199|H6167|H61E0)\b/)
-  return match?({H7075:'wall',H6076:'bar',H6199:'tv4',H6167:'tv4',H61E0:'strip'})[match[1]]:null
-}
 function defaultSamples(kind){return {point:1,wall:3,strip:12,bar:8,tv3:12,tv4:16}[kind]||1}
 function shapeChoices(){
   return Object.entries(shapeLabels).map(([kind,name])=>'<button type="button" data-shape="'+kind+'">'+icon(shapeIcons[kind])+name+'</button>').join('')
@@ -88,14 +84,17 @@ function shapeChoices(){
 function mappingFields(id,p){
   if(!bindings[id])return
   const selector=$('sendMode'),rows=$('zoneRows')
-  const selected=(p.zoneLinks||[]).slice()
+  const selected=(p.zoneLinks||actualSegments(lookup(bindings[id]))||[]).slice()
   let previous='',key=''
   function refreshOutputs(a){
     const enabled=Number.isInteger(a.zones)&&a.zones>1&&a.zones<=10000&&a.mode==='rgb'
     $('outputFields').hidden=!enabled
     if(!enabled){key='';return}
     const n=a.zones
-    const lan=localKey($('source').value),canSplit=!lan&&n<=32
+    const lan=localKey($('source').value),device=lookup(bindings[id])
+    const segments=actualSegments(device)
+    const known=!!(modelCode(device)||p.sku)
+    const canSplit=!lan&&n<=32&&(!known||segments?.length===n||p.zoneLinks?.length===n)
     if(key!==n+':'+lan){
       const old=key?selector.value:null
       key=n+':'+lan
@@ -109,12 +108,12 @@ function mappingFields(id,p){
     $('sampleBox').hidden=selector.value!=='sample'
     $('pickZone').disabled=selector.value!=='sample'
     rows.hidden=!split
-    $('outputHint').textContent=split?'Assign one distinct segment light per zone. The whole light receives no commands.':
-      lan?'Standard LAN sends one color. '+(n<=64?'Test individual zones with DreamView under Play on lights.':'Use up to 64 zones to try DreamView.'):
+    $('outputHint').textContent=split?'The linked segments receive one color each. The whole light receives no commands.':
+      lan?'Standard LAN sends one color. '+(n<=64?'Choose Animate zones under Play on lights for experimental DreamView.':'Use up to 64 zones to try DreamView.'):
       'This entity receives one color. The numbered zones show where it samples the canvas.'+(n>32?' Separate outputs support up to 32 zones.':'')
     if(!split||previous===n)return
     previous=n
-    const available=directory.filter(d=>d.mode==='rgb'&&d.entity!==bindings[id])
+    const available=directory.filter(d=>d.mode==='rgb'&&d.entity!==bindings[id]&&(!known||selected.includes(d.entity)))
     rows.innerHTML=Array.from({length:n},(_,z)=>{
       const choices={'':'Select a color entity'}
       if(selected[z])choices[selected[z]]=selected[z]+' · Missing'

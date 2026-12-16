@@ -40,6 +40,30 @@ class LocalTest(unittest.TestCase):
         self.app.preview = False
         self.frame = dict(targets=[dict(entity=KEY, level=24, rgb=[12, 34, 56])])
 
+    def test_registry_identity_is_private_and_exact(self):
+        lights = [dict(entity="light."+name, model="", mode="rgb") for name in ("front", "side", "other")]
+        rows = [[d["entity"], "Govee Outdoor", "H7075", str(i),
+                 [["goveelife", serial]], ""] for i, (d, serial) in enumerate(zip(
+                     lights, ("AA:BB:CC:DD:EE:FF:01:02","BB:BB:CC:DD:EE:FF:01:02","0102")))]
+        s.attach_registry(lights, rows)
+        self.assertEqual(lights[0]["lanKey"], KEY)
+        self.assertNotEqual(lights[1]["lanKey"], KEY)
+        self.assertNotIn("lanKey", lights[2])
+        self.assertNotIn("AA:BB", json.dumps(lights))
+        self.assertNotIn("goveelife", json.dumps(lights))
+
+    def test_segment_order_and_identity(self):
+        def registry(groups, numbers):
+            lights = [dict(entity="light.strip"+suffix, model="", mode="rgb")
+                      for suffix in [""]+["_segment_%03d" % n for n in numbers]]
+            rows = [[d["entity"], "", "", key, [], ""] for d, key in zip(lights, groups)]
+            s.attach_registry(lights, rows)
+            return lights[0].get("segments")
+        self.assertEqual(registry("aaaa", [2,3,1]), ["light.strip_segment_%03d"%i for i in (1,2,3)])
+        self.assertIsNone(registry("aab", [0,1]))
+        self.assertIsNone(registry("aaa", [0,2]))
+        self.assertIsNone(registry(["","",""], [0,1]))
+
     def test_parse(self):
         self.assertEqual(LIGHT['name'], 'Govee H7075 · 0102')
         self.assertTrue(KEY.startswith("govee."))

@@ -3,12 +3,12 @@
 ## Govee over the local network
 
 1. In Govee Home, open the light’s settings and enable **LAN Control** if available. Put the light and Home Assistant on the same trusted local network. Give other lighting controllers a break during the test.
-2. Open **Devices → Scan LAN**. Discovery works in preview mode. Match the model, device ID suffix and IP address. If several lights share a model, verify the address in your router before pairing.
-3. For a fixture already placed, open **Configure → Control path** on that fixture, choose its LAN entry and **Save device**. For a new light, select **Add new** on a scan result. Use one entry per physical light. Check the shape and zone order. This choice applies across scenes.
+2. Open **Add lights**. Discovery checks Home Assistant and Govee LAN together, even in preview. Select the fixture once. Matched lights use the Home Assistant name and local controller. Existing lights with an exact match are updated in place. No output is sent during discovery.
+3. Open **Devices → Scan details** to review matches. Use **Refresh** after enabling LAN Control. If the device ID is unavailable, the LAN result stays separate. Add that local fixture once, or use **Configure → Advanced settings → Control path** to pair it after verifying its identity. Avoid adding an additional copy of the same light.
 4. With output enabled, try **Apply frame** on a layout containing only your test light. A local send reports the datagram leaving the app. Check the physical light to verify it arrived. Standard LAN uses the blend or single sample for the whole fixture.
-5. For experimental independent colors, choose 2–64 zones and an animated palette, then **Play on lights → DreamView · 5 fps → 30 seconds · Test**. DreamView samples every zone even when the whole-light mode is set to blend. Try a top-to-bottom rainbow on an upright wall fixture. Some firmware ignores these packets or groups samples differently. Stop requests release of the stream. The previous whole-light color may return. Reapply a frame if needed.
+5. For experimental independent colors, choose 2–64 zones and an animated palette, then **Play on lights → Animate zones · 5 fps → 30 seconds · Test**. DreamView samples every zone even when the whole-light mode is set to blend. Try a top-to-bottom rainbow on an upright wall fixture. Some firmware ignores these packets or groups samples differently. Stop requests release of the stream. The previous whole-light color may return. Reapply a frame if needed.
 
-Home Assistant entities, including Matter or cloud integrations, are optional alternatives. For a paired Home Assistant fixture, switch back explicitly under **Control path**. For a LAN-only fixture, remove it from the layout and link the desired Home Assistant entity separately. Avoid high-frequency updates on cloud routes. Saved LAN pairings use a device identifier and refresh addresses through discovery when opening the editor and before output as needed. If a light disappears during a running UDP stream, the app may continue reporting sends to the old address. Stop and rescan.
+Home Assistant entities, including Matter or cloud integrations, are optional alternatives. For a paired Home Assistant fixture, switch back explicitly under **Advanced settings → Control path**. For a LAN-only fixture, remove it from the layout and link the desired Home Assistant entity separately. Avoid high-frequency updates on cloud routes. Saved LAN pairings use a device identifier and refresh addresses through discovery when opening the editor and before output as needed. If a light disappears during a running UDP stream, the app may continue reporting sends to the old address. Stop and rescan.
 
 The app uses host networking for multicast. On HAOS the web UI listens on the Supervisor bridge at the assigned Ingress port and checks the Supervisor peer. Local scans send UDP to `239.255.255.250:4001`, use reply port 4002 briefly, and query private IPv4 devices on port 4003. LAN commands are unauthenticated. Only use this feature on a trusted network. If port 4002 is busy, another integration or app may own it. Choose one LAN listener or keep the existing Home Assistant route. If the scan is empty, check LAN Control, multicast routing and Wi-Fi client isolation.
 
@@ -17,8 +17,8 @@ Protocol references include [Govee LAN Control](https://app-h5.govee.com/user-ma
 ## First test
 
 1. Start the app and select **Open web UI**. The first screen shows how many color lights were found and available, plus the total linked to this layout. Discovery sends no light commands.
-2. Select **Add lights** on the empty canvas or use **Devices → Discovered lights**. Pick one color light you can see, check its entity ID and select **Update layout**. If a fixture appears through several integrations, select only one. Avoid adding both a group and its members.
-3. Under **Devices**, select the linked light. Set its shape, optional LED count and wiring direction. A TV backlight can wrap three or four sides. Each numbered zone samples its own position. A single Home Assistant entity receives one color at a time.
+2. Select **Add lights** on the empty canvas or use **Devices → Discovered lights**. Pick one color light you can see and select **Update layout**. If a fixture appears through several integrations, select only one. Avoid adding both a group and its members.
+3. Known models get a profile automatically. Drag the light into place. Use **Advanced settings** to change its shape, optional LED count or wiring direction. A TV backlight can wrap three or four sides. Each numbered zone samples its own position. A single Home Assistant entity receives one color at a time.
 4. In **Studio**, drag the fixture, choose a palette, lower the brightness and save a scene. Reopen it under **Scenes**. Photos stay in the browser where you chose them. The app shares layouts and scenes across sessions, so edit in one window at a time.
 5. When ready to send commands, open the app's **Configuration** tab, disable `preview_only`, save, restart and reopen the UI. Select **Apply frame**, review the captured targets, then confirm. **Play on lights** appears when output is enabled and a linked light is in the layout. A zero level turns the light off. For on/off lights, any positive level turns them on at their normal level. Re-enable preview and restart to block further output.
 
@@ -26,9 +26,20 @@ Protocol references include [Govee LAN Control](https://app-h5.govee.com/user-ma
 
 ## Map a fixture to the canvas
 
-Tap a light in Studio, then **Shape**. Select the type, review the diagram and choose **Save device**. A profile is shared by all scenes. Placement and rotation stay with the scene. A read-only model lookup during discovery can suggest a shape or set it for a newly linked RGB light. Existing devices keep their current shape. If the integration omits model information or the template API is restricted, choose the shape manually.
+Tap a light in Studio, then **Shape** to review its diagram. Manual adjustments are under **Advanced settings**. A profile is shared by all scenes. Placement and rotation stay with the scene. A read-only registry lookup checks model, controller identifiers and device membership. Known models replace default bulb profiles in place. Custom paths, manual routes and explicit segment assignments take precedence.
 
-For a Govee H7075, choose **Wall light**. The ribbed end marks the top of the housing. Numbering starts at the first illuminated band below it. Tap **↻ 90°** to rotate or drag an endpoint to match the mounting angle and size. Use **Reverse zone order** to swap the order of the outputs without moving the housing. For a TV, select three or four sides and match the start corner and direction to the installation.
+| Model | Layout | Default canvas samples |
+| --- | --- | --- |
+| H7075 | Three-band wall light | 3 |
+| H707C | Bendable Prism roofline | 24 |
+| H61E0 | M1 strip | 15 |
+| H6167 | Four-sided TV backlight | 10 |
+| H6199 | Four-sided TV backlight | 16 |
+| H6076 | Vertical floor lamp | 8 |
+
+These are editable sampling defaults except for the fixed wall light. They do not measure the installed LEDs or prove independent hardware control. Actual compatible segment entities take precedence on the Home Assistant route. If the integration omits model information or the template API is restricted, choose the shape manually.
+
+A Govee H7075 appears as **Wall light**. The ribbed end marks the top of the housing. Numbering starts at the first illuminated band below it. Tap **↻ 90°** to rotate or drag an endpoint to match the mounting angle and size. Use **Reverse zone order** to swap the order of the outputs without moving the housing. For a TV, select three or four sides and match the start corner and direction to the installation.
 
 Try **Rainbow**, select the light and tap **Scene · Left to right** to change the field to **Top to bottom**. All points in one column of a horizontal rainbow see the same color. A vertical sweep shows different colors along an upright wall light. The numbered swatches follow the animation. Use **Follow palette** if the fixture has a fixed color. Use the shared palette under **Layout** for spatial sampling.
 
@@ -36,7 +47,7 @@ Try **Rainbow**, select the light and tap **Scene · Left to right** to change t
 
 - **One color · blend all zones** averages the RGB samples for one light. Large strips use up to 128 evenly spaced samples for the blend.
 - **One color · follow one zone** sends the chosen numbered sample to the whole light.
-- **Separate color entities** requires one distinct RGB-capable light entity per zone. Under **Shape**, assign the actual segment entities in order. The whole-light entity is excluded from output. Avoid linking the same segments as standalone lights or through groups. Never assign duplicate integrations for the same physical fixture. Review the target list before sending.
+- **Separate color entities** requires one distinct RGB-capable light entity per zone. LED Studio groups two to 32 consecutive RGB entities named like `light.strip_segment_001` under `light.strip` when all share the same Home Assistant device. The three-band wall profile requires three. You can review the mapping in Advanced settings. The whole-light entity is excluded from output. Avoid linking the same segments as standalone lights or through groups. Never assign duplicate integrations for the same physical fixture. Review the target list before sending.
 - Previewing or saving a shape sends no commands. Apply frame supports 32 total targets. Play on lights defaults to Skip per output and allows up to eight selected tracks within the existing rate budget. Start playback again after editing to capture the new map.
 
 A model match describes geometry only. It does not grant independent hardware access. The profile is an editable representation of the installation. It cannot detect which way the light is mounted.
