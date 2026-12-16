@@ -61,9 +61,9 @@ function inspect(){
   }
   const profile=profileFor(l.id),linked=!!bindings[l.id]
   const zoneCount=l.zones>1, mapped=!!profile.zoneLinks
-  const hint=!zoneCount?bindings[l.id]||'Virtual':l.zones+' zones · '+(!linked?'Preview':mapped?'Separate outputs':'One output')
+  const hint=localKey(routed(l.id))?'Govee LAN · '+l.zones+' samples':!zoneCount?bindings[l.id]||'Virtual':l.zones+' zones · '+(!linked?'Preview':mapped?'Separate outputs':'One output')
   const removable=l.kind==='strip'&&activeBend>0&&activeBend<l.path.length-1
-  const suggestion=suggestedKind(directory.find(d=>d.entity===bindings[l.id]))
+  const suggestion=suggestedKind(lookup(routed(l.id)))
   const name=suggestion&&l.kind==='point'?'Shape · '+shapeLabels[suggestion]:'Shape'
   el.innerHTML='<div style="min-width:0;overflow-wrap:anywhere"><b>'+esc(label(l))+'</b><small>'+esc(hint)+'</small></div>'+
     '<div class="mini">'+(removable?btn('minus','Remove bend','deleteBend()'):'')+

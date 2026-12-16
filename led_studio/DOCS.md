@@ -1,12 +1,26 @@
 # LED Studio
 
+## Govee over the local network
+
+1. In Govee Home, open the light’s settings and enable **LAN Control** if available. Put the light and Home Assistant on the same trusted local network. Give other lighting controllers a break during the test.
+2. Open **Devices → Scan LAN**. Discovery works in preview mode. Match the model, device ID suffix and IP address. If several lights share a model, verify the address in your router before pairing.
+3. For a fixture already placed, open **Configure → Control path** on that fixture, choose its LAN entry and **Save device**. For a new light, select **Add new** on a scan result. Use one entry per physical light. Check the shape and zone order. This choice applies across scenes.
+4. With output enabled, try **Apply frame** on a layout containing only your test light. A local send reports the datagram leaving the app. Check the physical light to verify it arrived. Standard LAN uses the blend or single sample for the whole fixture.
+5. For experimental independent colors, choose 2–64 zones and an animated palette, then **Play on lights → DreamView · 5 fps → 30 seconds · Test**. DreamView samples every zone even when the whole-light mode is set to blend. Try a top-to-bottom rainbow on an upright wall fixture. Some firmware ignores these packets or groups samples differently. Stop requests release of the stream. The previous whole-light color may return. Reapply a frame if needed.
+
+Home Assistant entities, including Matter or cloud integrations, are optional alternatives. For a paired Home Assistant fixture, switch back explicitly under **Control path**. For a LAN-only fixture, remove it from the layout and link the desired Home Assistant entity separately. Avoid high-frequency updates on cloud routes. Saved LAN pairings use a device identifier and refresh addresses through discovery when opening the editor and before output as needed. If a light disappears during a running UDP stream, the app may continue reporting sends to the old address. Stop and rescan.
+
+The app uses host networking for multicast. On HAOS the web UI listens on the Supervisor bridge at the assigned Ingress port and checks the Supervisor peer. Local scans send UDP to `239.255.255.250:4001`, use reply port 4002 briefly, and query private IPv4 devices on port 4003. LAN commands are unauthenticated. Only use this feature on a trusted network. If port 4002 is busy, another integration or app may own it. Choose one LAN listener or keep the existing Home Assistant route. If the scan is empty, check LAN Control, multicast routing and Wi-Fi client isolation.
+
+Protocol references include [Govee LAN Control](https://app-h5.govee.com/user-manual/wlan-guide) and [community documentation of the experimental segment channel](https://github.com/damient/govee-toolkit/blob/main/docs/protocol/lan.md).
+
 ## First test
 
 1. Start the app and select **Open web UI**. The first screen shows how many color lights were found and available, plus the total linked to this layout. Discovery sends no light commands.
 2. Select **Add lights** on the empty canvas or use **Devices → Discovered lights**. Pick one color light you can see, check its entity ID and select **Update layout**. If a fixture appears through several integrations, select only one. Avoid adding both a group and its members.
 3. Under **Devices**, select the linked light. Set its shape, optional LED count and wiring direction. A TV backlight can wrap three or four sides. Each numbered zone samples its own position. A single Home Assistant entity receives one color at a time.
 4. In **Studio**, drag the fixture, choose a palette, lower the brightness and save a scene. Reopen it under **Scenes**. Photos stay in the browser where you chose them. The app shares layouts and scenes across sessions, so edit in one window at a time.
-5. When ready to send commands, open the app's **Configuration** tab, disable `preview_only`, save, restart and reopen the UI. Select **Apply frame**, review the captured targets, then confirm. **Play on lights** appears when output is enabled and a Home Assistant entity is in the layout. A zero level turns the light off. For on/off lights, any positive level turns them on at their normal level. Re-enable preview and restart to block further output.
+5. When ready to send commands, open the app's **Configuration** tab, disable `preview_only`, save, restart and reopen the UI. Select **Apply frame**, review the captured targets, then confirm. **Play on lights** appears when output is enabled and a linked light is in the layout. A zero level turns the light off. For on/off lights, any positive level turns them on at their normal level. Re-enable preview and restart to block further output.
 
 **Apply frame** targets up to 32 linked entities once. If a light advertises effects, its menu also lets you select one. This sends that effect name and the requested brightness instead of a sampled color. Playback of that effect depends on the integration. It can continue independently until changed through the device or Home Assistant.
 
@@ -44,15 +58,15 @@ The **Virtual** tray lets you design fixtures without hardware. Virtual devices 
 ## Background playback
 
 1. Choose an animated palette such as Rainbow. At 1× speed, one cycle takes 8.5 seconds. Slower speeds work well with longer update intervals.
-2. Choose **Play on lights**. Pick **Every 2 s** on one known local color or tunable white entity. Leave cloud-controlled devices and duplicate paths on **Skip**. The app cannot tell which path is local. A fixed override can be cleared through **Follow palette**.
+2. Choose **Play on lights**. Pick **Every 2 s** on one known local color or tunable white entity. Leave cloud-controlled devices and duplicate paths on **Skip**. The app cannot tell which Home Assistant integrations use cloud services. A fixed override can be cleared through **Follow palette**.
 3. Leave **30 seconds · Test** selected and choose **Start playback**. The app turns on selected lights at their scene brightness. It sends a color or white temperature on changes, with transitions for lights that advertise them. Repeated commands can override manual controls or automations, including turning a light back on.
-4. Close the editor and reopen it. Tap the playback banner to view progress or **Stop playback** to end the run. A request already in flight can finish. The lights keep their last setting. The local preview pause button affects only the canvas.
+4. Close the editor and reopen it. Tap the playback banner to view progress or **Stop playback** to end the run. A request already in flight can finish. Standard outputs keep their last setting. DreamView requests release. The local preview pause button affects only the canvas.
 
-The player captures a loop of 256 samples per selected light from the layout. A strip exposed as one light receives one color at a time. Playback uses a shared clock and skips late updates. One run supports up to eight entities with a combined limit of six requested calls per second. These are app limits, not vendor guarantees. Use a device effect for smooth high-speed motion where available.
+The player captures a loop of 256 samples per selected light from the layout. A strip exposed as one light receives one color at a time. Playback uses a shared clock and skips late updates. One run supports up to eight targets. Standard outputs share a six-update-per-second limit. Experimental DreamView streams share a separate 80 fps budget. These are app limits, not vendor guarantees. Use a device effect for smooth high-speed motion where available.
 
 The host runs the captured loop without an open browser. Editing or saving another scene does not alter an active run. Stop playback before starting another scene or applying a frame. The timer and Skip choices reset for each new run. **Run until stopped** ends on manual stop or app restart. A light stops participating after three consecutive reported service failures. No playback resumes automatically on boot.
 
-**Logs** shows the current or most recent run. Rates reflect accepted Home Assistant calls. Check the actual lights to confirm their response. Skipped updates indicate a slow service call. Unchanged samples do not need a new command.
+**Logs** shows the current or most recent run. Rates count accepted Home Assistant calls and local UDP sends separately per track. Check the actual lights to confirm their response. Skipped updates indicate a slow service call. Unchanged samples are skipped except during DreamView streaming.
 
 ## WLED
 

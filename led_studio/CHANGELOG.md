@@ -1,3 +1,10 @@
+## 0.1.0-alpha.7
+
+- Add direct Govee discovery under **Devices → Scan LAN**. Choose **Configure → Control path** to pair an existing light without adding a duplicate.
+- Send whole-light color, brightness and power directly. Home Assistant and Matter remain selectable through existing entities. A failed LAN scan never switches paths automatically.
+- Try experimental DreamView in **Play on lights** for 2–64 mapped zones. Support varies by firmware. Logs distinguish local sends from Home Assistant responses.
+- Use host networking for multicast discovery with Supervisor-only web access. Discovery briefly needs UDP 4002. Check LAN Control in Govee Home before scanning.
+
 ## 0.1.0-alpha.6
 
 - Tap a fixture and choose **Shape** to set its orientation and sample zones. Existing lights keep their placement.

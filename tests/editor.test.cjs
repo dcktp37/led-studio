@@ -174,6 +174,16 @@ function editor(){
   assert.equal(app.run("p.zoneLinks[1]=p.zoneLinks[0];outputLinks()"),null)
   assert.equal(app.run("p.zoneLinks[1]='light.unlinked';outputLinks()"),null)
   assert.equal(app.run("delete p.zoneLinks;outputLinks().length"),1)
+  app.run(`
+    p.lan='govee.0123456789abcdef'
+    p.zoneLinks=['light.top','light.mid','light.base']
+    const localTracks=outputLinks().map(t=>({...t,mode:'rgb',interval_ms:200}))
+    const dv=sampleCycle(localTracks,30).targets
+  `)
+  assert.equal(app.run('dv.length===1&&dv[0].dreamview&&dv[0].entity===p.lan&&dv[0].zones===3'),true)
+  assert.equal(app.run('dv[0].frames.every((f,j)=>f.every((c,z)=>c.join()===packets.targets[z].frames[j].join()))'),true)
+  assert.equal(app.run('sampleCycle([{...localTracks[0],interval_ms:500}],30).targets[0].dreamview'),undefined)
+  app.run("delete p.lan;delete p.zoneLinks")
   app.run("state.motion=null;state.field='x';state.colors=[{x:0,c:'#000000'},{x:1,c:'#ffffff'}]")
   assert.equal(app.run("samples().every((c,z)=>c===sample(lightMap(testLight,0).position(z)[0]))"),true)
   app.run("p.kind='tv4';p.corner=1;p.zones=12;syncLight(testLight);const tvMap=lightMap(testLight,0)")

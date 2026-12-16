@@ -1,5 +1,5 @@
 name: LED Studio
-version: "0.1.0-alpha.6"
+version: "0.1.0-alpha.7"
 slug: led_studio
 description: Arrange lights on a shared canvas and run animated scenes in the background.
 url: https://github.com/dcktp37/led-studio
@@ -10,7 +10,8 @@ startup: application
 boot: auto
 init: true
 ingress: true
-ingress_port: 8099
+host_network: true
+ingress_port: 0
 panel_icon: mdi:led-strip-variant
 panel_title: LED Studio
 panel_admin: true

@@ -97,6 +97,29 @@ async function flushWorkspace(){
 }
 window.addEventListener('pagehide',()=>{if(workspace&&dirty&&!saving&&!conflict)flushWorkspace()})
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&workspace&&typeof storeLayout==='function'){storeLayout();flushWorkspace()}})
+let lanLights=[],lanScanning=false,lanMessage=''
+function localKey(key){return typeof key==='string'&&key.startsWith('govee.')}
+function routed(id){return profiles[id]?.lan||bindings[id]}
+function lookup(key){return (localKey(key)?lanLights:directory).find(d=>d.entity===key)}
+function routeName(key){
+  if(!localKey(key))return key
+  const d=lookup(key)
+  return d?d.name+' · '+d.ip:'Govee LAN · '+key.slice(-6)+' · Scan again'
+}
+async function scanLan(){
+  if(lanScanning)return
+  lanScanning=true
+  if(page==='Devices')manager()
+  try{
+    lanLights=await api('govee',{})
+    lanMessage=lanLights.length?'Match the device by model and address. For an existing light, open Configure below and change Control path.':'No color lights replied. Check LAN Control and use the same local network as Home Assistant.'
+  }catch(e){lanLights=[];lanMessage=e.message}
+  finally{
+    lanScanning=false
+    if(page==='Devices')manager()
+    else if(page==='Studio')inspect()
+  }
+}
 async function scan(){
   try{
     directory=await api('lights')
@@ -164,7 +187,7 @@ function updateLayout(choices){
       ids.set(d.entity,id)
       const kind=d.mode==='rgb'&&suggestedKind(d)||'point'
       let p={...profileFor(id),name:d.name,mode:d.mode,kind,leds:null,zones:defaultSamples(kind)}
-      profiles[id]=p;routes[id]='Home Assistant';useProfile(id,p)
+      profiles[id]=p;routes[id]=localKey(d.entity)?'Govee LAN':'Home Assistant';useProfile(id,p)
     }
     if(!state.lights.some(l=>l.id===id)){
       const l=make(id)
@@ -232,11 +255,11 @@ function renderPlayback(){
 function playbackSummary(){
   if(!running.tracks.length)return 'No playback yet.'
   return (running.active?'Current run':'Last run')+' · '+running.elapsed+'s\n'+running.tracks.map(t=>
-    t.entity+' · '+t.state+'\n'+t.accepted+' accepted · '+t.failed+' errors · '+t.skipped+' skipped · '+t.unchanged+' unchanged\n'+
-    t.hz+' calls/s · '+(t.latency_ms===null?'Waiting for response':t.latency_ms+' ms last response')).join('\n\n')
+    routeName(t.entity)+' · '+t.route+' · '+t.state+'\n'+t.accepted+(localKey(t.entity)?' sent':' accepted')+' · '+t.failed+' errors · '+t.skipped+' skipped · '+t.unchanged+' unchanged\n'+
+    t.hz+' updates/s · '+(t.latency_ms===null?'Waiting':t.latency_ms+(localKey(t.entity)?' ms last send':' ms last response'))).join('\n\n')
 }
 function showPlayback(){
-  modal('Playback details','<p>Rates reflect commands accepted by Home Assistant. Stop ends updates and leaves lights at the last color.</p><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="danger" onclick="closeModal();stopPlayback()">Stop playback</button></div>')
+  modal('Playback details','<p>Rates count Home Assistant acceptances or local sends. Govee UDP delivery is unconfirmed. Stop ends updates and requests release of DreamView.</p><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="danger" onclick="closeModal();stopPlayback()">Stop playback</button></div>')
   renderPlayback()
 }
 function scheduleStatus(){
@@ -267,12 +290,18 @@ function stopPlayback(){return checkPlayback({action:'stop'})}
 function sampleCycle(selections,duration){
   const m=state.motion,phase=m.phase
   const targets=selections.map(({entity,interval_ms,i})=>({
-    entity,interval_ms,level:Math.round(output(i).v),frames:[]
+    entity,interval_ms,level:Math.round(output(i).v),frames:[],
+    ...(localKey(entity)&&interval_ms<500?{dreamview:true,zones:state.lights[i].zones}:{})
   }))
   try{
     for(let j=0;j<256;j++){
       m.phase=shifted(phase+(m.reverse?-1:1)*j/256)
       selections.forEach(({i,mode,zone},k)=>{
+        if(targets[k].dreamview){
+          const map=lightMap(state.lights[i],i)
+          targets[k].frames.push(Array.from({length:targets[k].zones},(_,z)=>rgb(map.color(z))))
+          return
+        }
         const o=output(i,zone)
         targets[k].frames.push(mode==='white'?o.k:rgb(o.c))
       })
@@ -289,26 +318,31 @@ function playbackDialog(){
   if(!linked.length)return imports()
   const rates=[[0,'Skip'],[500,'Every 0.5 s'],[1000,'Every 1 s'],[2000,'Every 2 s'],[5000,'Every 5 s'],[15000,'Every 15 s'],[30000,'Every 30 s']]
   const rows=linked.map((t,index)=>{
-    const {l,entity,i}=t,d=directory.find(x=>x.entity===entity)
+    const {l,entity,i}=t,d=lookup(entity)
+    const choices=localKey(entity)&&l.zones>=2&&l.zones<=64?
+      [...rates,[200,'DreamView · 5 fps'],[100,'DreamView · 10 fps'],[50,'DreamView · 20 fps']]:rates
     let reason=!d?.available?'Unavailable':!['rgb','white'].includes(d.mode)?'Power or dimming only':
       d.mode!==data[l.id].mode?'Device capabilities changed':!Math.round(output(i).v)?'Off in scene':
       l.color||l.k?'Fixed color · choose Follow palette':''
     if(!reason)t.mode=d.mode
-    return '<label class="rateRow"><span>'+esc(label(l))+(t.zone==null?'':' · Zone '+(t.zone+1))+'<small>'+esc(entity)+'</small><small>'+
+    return '<label class="rateRow"><span>'+esc(label(l))+(t.zone==null?'':' · Zone '+(t.zone+1))+'<small>'+esc(routeName(entity))+'</small><small>'+
       (reason||((d.mode==='white'?'White':'Color')+(d.transition?' · Smooth transitions':'')))+'</small></span>'+
       (reason?'':'<select id="rate'+index+'" aria-label="Update interval for '+esc(entity)+'">'+
-        rates.map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select>')+'</label>'
+        choices.map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select>')+'</label>'
   }).join('')
   modal('Play on lights','<p><b>'+esc(currentTitle())+'</b> · Runs on your HA server, even when you close the app. Only selected lights will turn on.</p>'+
     '<p>Choose local lights or mapped zones. Leave cloud devices on Skip. Repeated commands may override manual controls and automations.</p>'+
+    (linked.some(t=>localKey(t.entity))?'<p>Govee LAN sends one color. Experimental DreamView streams all 2–64 mapped zones on compatible devices. Try 5 fps first. Some models ignore it.</p>':'')+
     '<div id="rateList">'+rows+'</div><label for="runTime" class="field">Stop after</label>'+
     '<select id="runTime"><option value="30">30 seconds · Test</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600">1 hour</option><option value="0">Run until stopped</option></select>'+
     '<p id="rateTotal" role="status"></p><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" id="playNow">Start playback</button></div>')
   const selectedTracks=()=>linked.map((t,index)=>({...t,interval_ms:t.mode?+elem('rate'+index).value:0})).filter(t=>t.interval_ms)
   function budget(){
-    const tracks=selectedTracks(),rate=tracks.reduce((sum,t)=>sum+1000/t.interval_ms,0)
-    elem('rateTotal').textContent=tracks.length?tracks.length+' of 8 lights · Up to '+Number(rate.toFixed(2))+' of 6 calls/s':'Select an update interval for at least one light.'
-    elem('playNow').disabled=!tracks.length||tracks.length>8||rate>6.000001
+    const tracks=selectedTracks()
+    const total=list=>list.reduce((sum,t)=>sum+1000/t.interval_ms,0)
+    const rate=total(tracks.filter(t=>t.interval_ms>=500)),fps=total(tracks.filter(t=>t.interval_ms<500))
+    elem('rateTotal').textContent=tracks.length?tracks.length+' of 8 lights · Up to '+Number(rate.toFixed(2))+' of 6 calls/s'+(fps?' · '+fps+' of 80 fps':''):'Select an update interval for at least one light.'
+    elem('playNow').disabled=!tracks.length||tracks.length>8||rate>6.000001||fps>80
   }
   elem('rateList').onchange=budget
   budget()
@@ -334,7 +368,7 @@ function confirmFrame(){
   if(!targets.length)return imports()
   const effects=targets.map(t=>t.level?directory.find(d=>d.entity===t.entity)?.effects||[]:[])
   const native=effects.some(e=>e.length)
-  modal('Apply one frame','<p>Send the captured frame once. Off lights and zero brightness will turn off. Demo lights are skipped. '+(native?'Choose a device effect to send its name instead of the frame color. Playback depends on the integration.':'Each linked entity gets one color.')+'</p><div id="review">'+targets.map((t,i)=>'<div class="line"><small>'+(links[i].zone==null?'':'Zone '+(links[i].zone+1)+' · ')+esc(t.entity)+'</small><strong style="color:'+hex(t.rgb)+'">'+(t.level?t.level+'%':'Off')+'</strong></div>'+(effects[i].length?'<select id="native'+i+'" aria-label="Device effect for '+esc(t.entity)+'"><option value="">Frame color</option>'+effects[i].map((v,j)=>'<option value="'+j+'">'+esc(v)+'</option>').join('')+'</select>':'')).join('')+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="sendNow" class="primary">Apply to '+targets.length+' light'+(targets.length===1?'':'s')+'</button></div>')
+  modal('Apply one frame','<p>Send the captured frame once. Off lights and zero brightness will turn off. Demo lights are skipped. '+(native?'Choose a device effect to send its name instead of the frame color. Playback depends on the integration.':'Each linked entity gets one color.')+'</p><div id="review">'+targets.map((t,i)=>'<div class="line"><small>'+(links[i].zone==null?'':'Zone '+(links[i].zone+1)+' · ')+esc(routeName(t.entity))+'</small><strong style="color:'+hex(t.rgb)+'">'+(t.level?t.level+'%':'Off')+'</strong></div>'+(effects[i].length?'<select id="native'+i+'" aria-label="Device effect for '+esc(t.entity)+'"><option value="">Frame color</option>'+effects[i].map((v,j)=>'<option value="'+j+'">'+esc(v)+'</option>').join('')+'</select>':'')).join('')+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="sendNow" class="primary">Apply to '+targets.length+' light'+(targets.length===1?'':'s')+'</button></div>')
   elem('sendNow').onclick=async()=>{
     targets.forEach((t,i)=>{
       const val=elem('native'+i)?.value
@@ -343,7 +377,8 @@ function confirmFrame(){
     busy=true;closeModal();updateStatus()
     try{
       let r=await api('apply',{targets}),bad=r.results.filter(x=>x.error)
-      modal('Home Assistant response','<p>'+ (targets.length-bad.length)+' of '+targets.length+' commands accepted. Physical light state may take time to update.</p>'+bad.map(x=>'<p>'+esc(x.entity)+' · '+esc(x.error)+'</p>').join('')+'<button class="secondary full" onclick="diagnostics()">Open logs</button>')
+      const sent=r.results.filter(x=>x.sent).length
+      modal('Output results','<p>'+ (targets.length-bad.length)+' of '+targets.length+' processed. '+r.results.filter(x=>x.accepted).length+' accepted by Home Assistant.'+(sent?' '+sent+' sent via Govee LAN. Delivery unconfirmed.':'')+'</p>'+bad.map(x=>'<p>'+esc(x.entity)+' · '+esc(x.error)+'</p>').join('')+'<button class="secondary full" onclick="diagnostics()">Open logs</button>')
     }catch(e){reportError('Apply failed. '+e.message)}
     finally{busy=false;updateStatus()}
   }
@@ -361,7 +396,7 @@ async function startStudio(){
     }
     // Observe only after the first render has initialized all device paths and effects.
     new ResizeObserver(fit).observe(stage)
-    await Promise.all([scan(),checkPlayback()])
+    await Promise.all([scan(),checkPlayback(),Object.keys(bindings).some(id=>localKey(routed(id)))?scanLan():null])
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!starting)checkPlayback()})
   }catch(e){reportError('LED Studio could not start. '+e.message+' · Reload the app or check the Supervisor log.')}
 }

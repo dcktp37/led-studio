@@ -50,9 +50,9 @@ function fixtureOutput(l,i,z){
 function outputLinks(){
   const targets=[],seen=new Set()
   for(const [i,l] of state.lights.entries()){
-    const parent=bindings[l.id]
+    const parent=routed(l.id)
     if(!parent)continue
-    const links=profileFor(l.id).zoneLinks
+    const links=localKey(parent)?null:profileFor(l.id).zoneLinks
     if(links&&(!Array.isArray(links)||links.length!==l.zones||links.includes(parent)||
        links.some(key=>directory.find(d=>d.entity===key)?.mode!=='rgb'))){
       modal('Check zone assignments','<p>'+esc(label(l))+' has missing or incompatible color entities. Open Shape to review its outputs.</p>')
@@ -95,12 +95,13 @@ function mappingFields(id,p){
     $('outputFields').hidden=!enabled
     if(!enabled){key='';return}
     const n=a.zones
-    if(key!==n){
+    const lan=localKey($('source').value),canSplit=!lan&&n<=32
+    if(key!==n+':'+lan){
       const old=key?selector.value:null
-      key=n
+      key=n+':'+lan
       selector.innerHTML='<option value="blend">One color · blend all zones</option><option value="sample">One color · follow one zone</option>'+
-        (n<=32?'<option value="split">Separate color entities</option>':'')
-      selector.value=old&&!(old==='split'&&n>32)?old:p.zoneLinks&&n<=32?'split':p.sampleZone!=null?'sample':'blend'
+        (canSplit?'<option value="split">Separate color entities</option>':'')
+      selector.value=old&&!(old==='split'&&!canSplit)?old:p.zoneLinks&&canSplit?'split':p.sampleZone!=null?'sample':'blend'
       $('pickZone').max=n
       $('pickZone').value=Math.min(n,(p.sampleZone||0)+1)
     }
@@ -109,6 +110,7 @@ function mappingFields(id,p){
     $('pickZone').disabled=selector.value!=='sample'
     rows.hidden=!split
     $('outputHint').textContent=split?'Assign one distinct segment light per zone. The whole light receives no commands.':
+      lan?'Standard LAN sends one color. '+(n<=64?'Test individual zones with DreamView under Play on lights.':'Use up to 64 zones to try DreamView.'):
       'This entity receives one color. The numbered zones show where it samples the canvas.'+(n>32?' Separate outputs support up to 32 zones.':'')
     if(!split||previous===n)return
     previous=n

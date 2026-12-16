@@ -167,6 +167,40 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     assert not http.studio.playback_status()["active"]
     page.click("nav button:text('Scenes')")
     page.wait_for_selector("#other:has-text('Test scene')")
+    from test_govee import KEY, LIGHT
+    before = len(ha.calls)
+    with patch.object(s.govee, 'discover', return_value={KEY: LIGHT}), patch.object(s.govee, 'transmit') as send:
+        page.click("nav button:text('Devices')")
+        page.click("#scanLan")
+        page.wait_for_selector("#other:has-text('Govee H7075')")
+        page.locator("#deviceCards .mapView").first.click()
+        page.select_option("#source", KEY)
+        assert page.input_value("#kind") == "wall"
+        assert page.locator("#sendMode option[value=split]").count() == 0
+        page.click("#profile .primary")
+        page.locator("#deviceCards button:has-text('Show in Studio')").first.click()
+        page.wait_for_function("!dirty && !saving")
+        page.reload()
+        page.wait_for_function("typeof lanLights !== 'undefined' && lanLights.length === 1")
+        page.click("#applyNow")
+        page.wait_for_selector("#review:has-text('H7075')")
+        send.assert_not_called()
+        page.click("#sendNow")
+        page.wait_for_selector("#modal:has-text('sent via Govee LAN')")
+        assert send.call_count == 3
+        page.click("#modal .icon")
+        page.click("#stream")
+        assert page.is_disabled("#playNow")
+        page.locator("#rateList select").select_option("200")
+        page.click("#playNow")
+        page.wait_for_selector("#playStatus")
+        page.click("#playing")
+        page.wait_for_selector("#playStats:has-text('DreamView')")
+        page.click("#modal .icon")
+        page.click("#stopStream")
+        page.wait_for_selector("#playStatus",state="hidden")
+        assert len(ha.calls) == before
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert not errors, errors
     browser.close()
     http.shutdown()

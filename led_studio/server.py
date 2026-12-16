@@ -3,17 +3,24 @@ from collections import deque
 from datetime import datetime, timezone
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import errno
 import json
 import logging
 import mimetypes
 import os
 from pathlib import Path
 import re
+import signal
 import sqlite3
 import threading
 import time
 
-VERSION = "0.1.0-alpha.6"
+if __package__:
+    from . import govee
+else:
+    import govee
+
+VERSION = "0.1.0-alpha.7"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")
@@ -106,11 +113,35 @@ def command(source, device):
     return "turn_on", target
 
 
+def ingress_binding():
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        return "127.0.0.1", 8099  # isolated container smoke test
+    # Host networking is for Govee multicast. Only bind HTTP on the
+    # Supervisor bridge, never on the LAN or an externally supplied address.
+    for attempt in range(5):
+        conn = HTTPConnection(INGRESS, timeout=4)
+        try:
+            conn.request("GET", "/addons/self/info", headers={"Authorization": "Bearer " + token})
+            response = conn.getresponse()
+            if response.status == 200:
+                data = json.load(response)["data"]
+                port = data["ingress_port"]
+                if type(port) is int and 62000 <= port <= 65500:
+                    return "172.30.32.1", port
+        except (OSError, HTTPException, TypeError, KeyError, ValueError):
+            pass
+        finally:
+            conn.close()
+        time.sleep(1)
+    raise RuntimeError("Supervisor ingress port unavailable. Check Supervisor and retry.")
+
+
 def core(path, payload=None):
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
         raise Problem(503, "Supervisor token missing")
-    conn = HTTPConnection("supervisor", timeout=2 if path == "template" else 7)
+    conn = HTTPConnection(INGRESS, timeout=2 if path == "template" else 7)
     try:
         headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
         conn.request("POST" if payload else "GET", "/core/api/" + path,
@@ -134,6 +165,17 @@ DURATIONS = (30, 300, 900, 3600, 0)
 SAMPLES = 256
 
 
+def local_key(key):
+    return isinstance(key, str) and key.startswith("govee.")
+
+
+def send_local(output, params):
+    try:
+        output.send(params)
+    except OSError as exc:
+        raise Problem(502, f"Govee LAN send failed ({type(exc).__name__})") from None
+
+
 def compile_tracks(body, devices):
     period = integer(body.get("period_ms"), 2800, 85000) / 1000
     duration = integer(body.get("duration"), 0, 3600)
@@ -141,6 +183,7 @@ def compile_tracks(body, devices):
     if duration not in DURATIONS or not isinstance(targets, list) or not 1 <= len(targets) <= 8:
         raise Problem(400, "Choose a playback timer and 1 to 8 lights")
     tracks = {}
+    regular_rate = stream_rate = 0
     for item in targets:
         if not isinstance(item, dict):
             raise Problem(400, "Invalid track")
@@ -150,26 +193,49 @@ def compile_tracks(body, devices):
         device = devices[key]
         if not device["available"] or device["mode"] not in ("rgb", "white"):
             raise Problem(409, "Light unavailable or incompatible. Refresh discovery.")
-        interval = integer(item.get("interval_ms"), 500, 30000)
+        interval = integer(item.get("interval_ms"), 50, 30000)
         frames = item.get("frames")
-        if interval not in INTERVALS or not isinstance(frames, list) or len(frames) != SAMPLES:
+        stream = item.get("dreamview") is True
+        if stream:
+            if not local_key(key) or interval not in (50, 100, 200):
+                raise Problem(400, "DreamView needs a direct Govee light at 5, 10 or 20 fps")
+            zones = integer(item.get("zones"), 2, govee.MAX_ZONES)
+            stream_rate += 1000 / interval
+        elif interval in INTERVALS:
+            regular_rate += 1000 / interval
+        else:
+            raise Problem(400, "Invalid sampling rate or cycle")
+        if not isinstance(frames, list) or len(frames) != SAMPLES:
             raise Problem(400, "Invalid sampling rate or cycle")
         level = integer(item.get("level"), 1, 100)
         field = "rgb" if device["mode"] == "rgb" else "kelvin"
         commands = []
         for frame in frames:
+            if stream:
+                if not isinstance(frame, list) or len(frame) != zones:
+                    raise Problem(400, "Mismatched DreamView zone count")
+                for color in frame:
+                    if not isinstance(color, list) or len(color) != 3:
+                        raise Problem(400, "Invalid DreamView RGB triplet")
+                    for value in color:
+                        integer(value, 0, 255)
+                commands.append(dict(entity_id=key, brightness_pct=level, bands=frame))
+                continue
             _, params = command({"level": level, field: frame}, device)
             if device["transition"]:
                 params["transition"] = min(5, interval / 1000)
             commands.append(params)
         tracks[key] = (interval / 1000, commands)
-    if sum(1 / t[0] for t in tracks.values()) > 6.000001:
+    if stream_rate > 80:
+        raise Problem(400, "Reduce DreamView to a combined 80 frames per second or less")
+    if regular_rate > 6.000001:
         raise Problem(400, "Reduce update rates to a combined 6 commands per second or less")
     return period, duration, tracks
 
 
 class Playback:
-    def __init__(self, ha, period, duration, tracks):
+    def __init__(self, ha, period, duration, tracks, *, devices=None):
+        self.outputs = {k: govee.Output(devices[k]) for k in tracks if local_key(k)}
         self.ha = ha
         self.period = period
         self.duration = duration
@@ -183,10 +249,14 @@ class Playback:
                                 accepted=0, failed=0, skipped=0, unchanged=0,
                                 latency_ms=None, state="playing")
                       for key, (interval, _) in tracks.items()}
+        for key, row in self.stats.items():
+            row["route"] = ("DreamView" if local_key(key) and "bands" in tracks[key][1][0] else
+                            "Govee LAN" if local_key(key) else "Home Assistant")
 
     def start(self):
         event(logging.INFO, "playback_started", lights=len(self.tracks),
-              duration_s=self.duration, period_s=self.period)
+              duration_s=self.duration, period_s=self.period,
+              routes=[row["route"] for row in self.stats.values()])
         for key in self.tracks:
             threading.Thread(target=self.worker, args=(key,), daemon=True).start()
 
@@ -201,6 +271,7 @@ class Playback:
     def worker(self, key):
         interval, frames = self.tracks[key]
         row = self.stats[key]
+        output = self.outputs.get(key)
         previous = None
         failures = 0
         due = self.start_time
@@ -216,12 +287,15 @@ class Playback:
                 index = int(((now - self.start_time) % self.period) / self.period * SAMPLES)
                 params = frames[min(index, SAMPLES - 1)]
                 due = now + interval
-                if params == previous:
+                if params == previous and (not output or "bands" not in params):
                     with self.lock:
                         row["unchanged"] += 1
                     continue
                 try:
-                    self.ha("services/light/turn_on", params)
+                    if output:
+                        send_local(output, params)
+                    else:
+                        self.ha("services/light/turn_on", params)
                 except Problem as exc:
                     failures += 1
                     with self.lock:
@@ -246,24 +320,32 @@ class Playback:
                     row["latency_ms"] = ms
                 if row["accepted"] == 1 or row["accepted"] % 30 == 0:
                     event(logging.DEBUG, "playback_sample", entity=key, latency_ms=ms,
-                          accepted=row["accepted"], skipped=row["skipped"])
+                          route=row["route"], updates=row["accepted"], skipped=row["skipped"])
         except Exception as exc:
             reason = "failed"
             event(logging.ERROR, "playback_failure", entity=key, reason=type(exc).__name__)
         finally:
+            if output:
+                try:
+                    output.close()
+                except OSError:
+                    reason = "failed"
+                    event(logging.WARNING, "dreamview_release_failed", entity=key)
             with self.lock:
                 row["state"] = "stopped" if self.cancel.is_set() else reason
                 self.remaining -= 1
                 if not self.remaining:
                     self.ended = time.monotonic()
                     event(logging.INFO, "playback_ended", elapsed_s=round(self.ended - self.start_time),
-                          accepted=sum(v["accepted"] for v in self.stats.values()),
+                          accepted=sum(v["accepted"] for k,v in self.stats.items() if not local_key(k)),
+                          lan_sent=sum(v["accepted"] for k,v in self.stats.items() if local_key(k)),
                           failed=sum(v["failed"] for v in self.stats.values()))
 
 
 class Studio:
     def __init__(self, directory, ha=core):
         self.ha = ha
+        self.lan = govee.Directory()
         self.started = time.monotonic()
         directory.mkdir(parents=True, exist_ok=True)
         opts = directory / "options.json"
@@ -352,6 +434,32 @@ class Studio:
         # They are never offered for new links or for background playback.
         return sorted(all_lights if for_output else lights, key=lambda x: x["entity"])
 
+    def discover_lan(self, age=5):
+        try:
+            devices = self.lan.scan(age)
+        except OSError as exc:
+            problem = ("UDP 4002 is busy. Another Govee LAN listener may be using it."
+                       if exc.errno == errno.EADDRINUSE
+                       else "LAN discovery failed. Check the local network and try again.")
+            event(logging.WARNING, "govee_scan_failed", reason=problem, errno=exc.errno)
+            raise Problem(503, problem) from None
+        event(logging.INFO, "govee_scan", lights=len(devices),
+              models=sorted(item["model"] for item in devices.values()))
+        return devices
+
+    def targets_for(self, items, *, include_legacy=False):
+        if not isinstance(items, list) or not items or not all(isinstance(t, dict) for t in items):
+            raise Problem(400, "Invalid targets")
+        keys = [t.get("entity") for t in items]
+        devices = {}
+        if any(local_key(k) for k in keys):
+            devices.update(self.discover_lan(age=15))
+            if any(local_key(k) and k not in devices for k in keys):
+                raise Problem(409, "Linked Govee light missing. Scan again in Devices. No fallback sent.")
+        if any(not local_key(k) for k in keys):
+            devices.update((d["entity"], d) for d in self.lights(for_output=include_legacy))
+        return devices
+
     def playback_status(self):
         player = self.player
         return player.status() if player else {"active": False, "tracks": []}
@@ -375,8 +483,8 @@ class Studio:
             raise Problem(429, "Another command is in progress")
         try:
             self.require_idle()
-            devices = {d["entity"]: d for d in self.lights()}
-            self.player = Playback(self.ha, *compile_tracks(body, devices))
+            devices = self.targets_for(body.get("targets"))
+            self.player = Playback(self.ha, *compile_tracks(body, devices), devices=devices)
             self.player.start()
             return self.playback_status()
         finally:
@@ -394,7 +502,7 @@ class Studio:
             self.require_idle()
             if time.monotonic() - self.last < 1:
                 raise Problem(429, "Wait one second between frames")
-            devices = {d["entity"]: d for d in self.lights(for_output=True)}
+            devices = self.targets_for(targets, include_legacy=True)
             seen, work, results = set(), [], []
             for src in targets:
                 if not isinstance(src, dict):
@@ -419,6 +527,11 @@ class Studio:
                 key = params["entity_id"]
                 start = time.monotonic()
                 try:
+                    if local_key(key):
+                        send_local(govee.Output(devices[key]), params)
+                        results.append(dict(entity=key, sent=True))
+                        event(logging.INFO, "govee_datagram_sent", entity=key, action=action)
+                        continue
                     self.ha("services/light/" + action, params)
                     results.append(dict(entity=key, accepted=True))
                     event(logging.DEBUG, "service_accepted", entity=key, action=action,
@@ -428,7 +541,8 @@ class Studio:
                     event(logging.WARNING, "service_failed", entity=key, reason=ex.msg)
             failed = sum("error" in r for r in results)
             event(logging.WARNING if failed else logging.INFO, "apply_complete",
-                  accepted=len(results)-failed, failed=failed)
+                  accepted=sum(bool(r.get("accepted")) for r in results),
+                  lan_sent=sum(bool(r.get("sent")) for r in results), failed=failed)
             return {"results": results}
         finally:
             self.applying.release()
@@ -477,7 +591,7 @@ class Handler(BaseHTTPRequestHandler):
             file = "index.html" if route == "/" else route[1:]
             if re.fullmatch(r"[a-z]+\.(js|html|css)", file) and (WEB / file).is_file():
                 return self.reply(200, (WEB / file).read_bytes(), mimetypes.guess_type(file)[0])
-        if self.command == "POST" and route in {"/api/workspace", "/api/apply", "/api/playback"}:
+        if self.command == "POST" and route in {"/api/workspace", "/api/apply", "/api/playback", "/api/govee"}:
             if self.headers.get("X-LED-Studio") != "1" or self.headers.get_content_type() != "application/json":
                 raise Problem(403, "Expected an editor request")
             length = int(self.headers.get("Content-Length", "0"))
@@ -486,6 +600,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
                 raise Problem(400, "Expected JSON object")
+            if route == "/api/govee":
+                return self.reply(200, list(app.discover_lan().values()))
             if route == "/api/playback":
                 return self.reply(200, app.playback(payload))
             return self.reply(200, app.workspace(payload) if route.endswith("workspace") else app.apply(payload))
@@ -511,11 +627,24 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     os.umask(0o077)
-    server = ThreadingHTTPServer(("0.0.0.0", 8099), Handler)
+    server = ThreadingHTTPServer(ingress_binding(), Handler)
     server.studio = Studio(Path("/data"))
-    event(logging.INFO, "ingress_ready", port=8099)
+    event(logging.INFO, "ingress_ready", port=server.server_port)
     try:
         server.studio.lights()
     except Problem:
         pass
-    server.serve_forever()
+    def terminate(*_):
+        raise SystemExit
+
+    signal.signal(signal.SIGTERM, terminate)
+    try:
+        server.serve_forever()
+    finally:
+        player = server.studio.player
+        if player:
+            player.cancel.set()
+            deadline = time.monotonic() + 2
+            while player.status()["active"] and time.monotonic() < deadline:
+                time.sleep(.02)
+        server.server_close()
