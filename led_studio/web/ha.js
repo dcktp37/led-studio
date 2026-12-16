@@ -36,7 +36,7 @@ function visibleLight(d){
 }
 function capability(d){
   if(d.mode!=='rgb')return modeNames[d.mode]
-  const formats=(d.color_modes||[]).map(m=>m.toUpperCase()).join(' / ')
+  const formats=(d.color_modes||[]).map(m=>m.toUpperCase()).join(' / ')+ (d.model?' · '+d.model:'')
   return formats?'Color · '+formats:'Color and brightness'
 }
 function filterControl(id){
@@ -52,6 +52,7 @@ function setWhiteFilter(enabled){
   countLights()
   updateStatus()
   if(page==='Devices')manager()
+  else if(page==='Studio')inspect()
 }
 function updateStatus(){
   if(!workspace)return
@@ -104,6 +105,7 @@ async function scan(){
   }catch(e){directory=[];connection='Offline';reportError('Discovery failed. '+e.message+' · Open Logs for details.')}
   updateStatus()
   if(page==='Devices')manager()
+  else if(page==='Studio')inspect()
 }
 function removeExamples(){
   change(()=>{
@@ -125,7 +127,7 @@ function imports(){
   function drawChoices(){
     const query=(elem('findLight').value||'').trim().toLowerCase()
     list.innerHTML=devices.map((d,i)=>{
-      if(!visibleLight(d)||!(d.name+' '+d.entity).toLowerCase().includes(query))return ''
+      if(!visibleLight(d)||!(d.name+' '+d.entity+' '+(d.model||'')).toLowerCase().includes(query))return ''
       const selected=checked.has(d.entity)
       return '<label class="haLight"><input type="checkbox" value="'+i+'" '+(selected?'checked':d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+esc(capability(d))+' · '+(!d.available?'Unavailable':d.on?'On':'Off')+'</small></span></label>'
     }).join('')||'<p>'+(query?'No matching lights.':devices.length?'No color lights found. Try including tunable whites and dimmers.':'No compatible lights found. Switch-only lights are hidden.')+'</p>'
@@ -160,7 +162,8 @@ function updateLayout(choices){
       id=addModel(d.mode==='white'?2:1)
       bindings[id]=d.entity
       ids.set(d.entity,id)
-      let p={...profileFor(id),name:d.name,mode:d.mode,kind:'point',leds:null,zones:1}
+      const kind=d.mode==='rgb'&&suggestedKind(d)||'point'
+      let p={...profileFor(id),name:d.name,mode:d.mode,kind,leds:null,zones:defaultSamples(kind)}
       profiles[id]=p;routes[id]='Home Assistant';useProfile(id,p)
     }
     if(!state.lights.some(l=>l.id===id)){
@@ -269,8 +272,8 @@ function sampleCycle(selections,duration){
   try{
     for(let j=0;j<256;j++){
       m.phase=shifted(phase+(m.reverse?-1:1)*j/256)
-      selections.forEach(({i,mode},k)=>{
-        const o=output(i)
+      selections.forEach(({i,mode,zone},k)=>{
+        const o=output(i,zone)
         targets[k].frames.push(mode==='white'?o.k:rgb(o.c))
       })
     }
@@ -281,26 +284,27 @@ function playbackDialog(){
   if(!workspace||busy||starting)return
   if(workspace.preview)return modal('Play on lights','<p>Preview only is enabled. To run a scene after closing the editor, turn off preview_only in the app configuration, save, restart and reopen. Lights still default to Skip.</p>')
   if(!state.motion)return modal('Play on lights','<p>Choose a motion palette or select Animate my palette first.</p>')
-  let linked=state.lights.map((l,i)=>({i,l,entity:bindings[l.id]})).filter(t=>t.entity)
+  let linked=outputLinks()
+  if(!linked)return
   if(!linked.length)return imports()
   const rates=[[0,'Skip'],[500,'Every 0.5 s'],[1000,'Every 1 s'],[2000,'Every 2 s'],[5000,'Every 5 s'],[15000,'Every 15 s'],[30000,'Every 30 s']]
-  const rows=linked.map(t=>{
+  const rows=linked.map((t,index)=>{
     const {l,entity,i}=t,d=directory.find(x=>x.entity===entity)
     let reason=!d?.available?'Unavailable':!['rgb','white'].includes(d.mode)?'Power or dimming only':
       d.mode!==data[l.id].mode?'Device capabilities changed':!Math.round(output(i).v)?'Off in scene':
       l.color||l.k?'Fixed color · choose Follow palette':''
     if(!reason)t.mode=d.mode
-    return '<label class="rateRow"><span>'+esc(label(l))+'<small>'+esc(entity)+'</small><small>'+
+    return '<label class="rateRow"><span>'+esc(label(l))+(t.zone==null?'':' · Zone '+(t.zone+1))+'<small>'+esc(entity)+'</small><small>'+
       (reason||((d.mode==='white'?'White':'Color')+(d.transition?' · Smooth transitions':'')))+'</small></span>'+
-      (reason?'':'<select id="rate'+i+'" aria-label="Update interval for '+esc(entity)+'">'+
+      (reason?'':'<select id="rate'+index+'" aria-label="Update interval for '+esc(entity)+'">'+
         rates.map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select>')+'</label>'
   }).join('')
   modal('Play on lights','<p><b>'+esc(currentTitle())+'</b> · Runs on your HA server, even when you close the app. Only selected lights will turn on.</p>'+
-    '<p>Choose one local entity per fixture. Leave cloud devices on Skip. Repeated commands may override manual controls and automations.</p>'+
+    '<p>Choose local lights or mapped zones. Leave cloud devices on Skip. Repeated commands may override manual controls and automations.</p>'+
     '<div id="rateList">'+rows+'</div><label for="runTime" class="field">Stop after</label>'+
     '<select id="runTime"><option value="30">30 seconds · Test</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600">1 hour</option><option value="0">Run until stopped</option></select>'+
     '<p id="rateTotal" role="status"></p><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" id="playNow">Start playback</button></div>')
-  const selectedTracks=()=>linked.filter(t=>t.mode).map(t=>({...t,interval_ms:+elem('rate'+t.i).value})).filter(t=>t.interval_ms)
+  const selectedTracks=()=>linked.map((t,index)=>({...t,interval_ms:t.mode?+elem('rate'+index).value:0})).filter(t=>t.interval_ms)
   function budget(){
     const tracks=selectedTracks(),rate=tracks.reduce((sum,t)=>sum+1000/t.interval_ms,0)
     elem('rateTotal').textContent=tracks.length?tracks.length+' of 8 lights · Up to '+Number(rate.toFixed(2))+' of 6 calls/s':'Select an update interval for at least one light.'
@@ -320,17 +324,17 @@ function playbackDialog(){
 function confirmFrame(){
   if(!workspace||busy)return
   if(workspace.preview)return modal('Preview only','<p>You can link lights and edit layouts without sending commands.</p><p>To control a light, open LED Studio’s Configuration tab in Home Assistant. Turn off preview_only, save, restart the app and reopen the editor.</p><p>Use Apply frame for a single change or Play on lights for an animation.</p>')
-  let targets=[]
-  state.lights.forEach((l,i)=>{
-    let entity=bindings[l.id]
-    if(!entity)return
-    let o=output(i)
-    targets.push({entity,level:Math.round(o.v),rgb:rgb(o.c),kelvin:o.k||3500})
+  const links=outputLinks()
+  if(!links)return
+  if(links.length>32)return modal('Too many outputs','<p>Apply frame supports up to 32 lights including mapped zones.</p>')
+  const targets=links.map(({i,entity,zone})=>{
+    const o=output(i,zone)
+    return {entity,level:Math.round(o.v),rgb:rgb(o.c),kelvin:o.k||3500}
   })
   if(!targets.length)return imports()
   const effects=targets.map(t=>t.level?directory.find(d=>d.entity===t.entity)?.effects||[]:[])
   const native=effects.some(e=>e.length)
-  modal('Apply one frame','<p>Send the captured frame once. Off lights and zero brightness will turn off. Demo lights are skipped. '+(native?'Choose a device effect to send its name instead of the frame color. Playback depends on the integration.':'Each linked entity gets one color.')+'</p><div id="review">'+targets.map((t,i)=>'<div class="line"><small>'+esc(t.entity)+'</small><strong style="color:'+hex(t.rgb)+'">'+(t.level?t.level+'%':'Off')+'</strong></div>'+(effects[i].length?'<select id="native'+i+'" aria-label="Device effect for '+esc(t.entity)+'"><option value="">Frame color</option>'+effects[i].map((v,j)=>'<option value="'+j+'">'+esc(v)+'</option>').join('')+'</select>':'')).join('')+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="sendNow" class="primary">Apply to '+targets.length+' light'+(targets.length===1?'':'s')+'</button></div>')
+  modal('Apply one frame','<p>Send the captured frame once. Off lights and zero brightness will turn off. Demo lights are skipped. '+(native?'Choose a device effect to send its name instead of the frame color. Playback depends on the integration.':'Each linked entity gets one color.')+'</p><div id="review">'+targets.map((t,i)=>'<div class="line"><small>'+(links[i].zone==null?'':'Zone '+(links[i].zone+1)+' · ')+esc(t.entity)+'</small><strong style="color:'+hex(t.rgb)+'">'+(t.level?t.level+'%':'Off')+'</strong></div>'+(effects[i].length?'<select id="native'+i+'" aria-label="Device effect for '+esc(t.entity)+'"><option value="">Frame color</option>'+effects[i].map((v,j)=>'<option value="'+j+'">'+esc(v)+'</option>').join('')+'</select>':'')).join('')+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="sendNow" class="primary">Apply to '+targets.length+' light'+(targets.length===1?'':'s')+'</button></div>')
   elem('sendNow').onclick=async()=>{
     targets.forEach((t,i)=>{
       const val=elem('native'+i)?.value
@@ -348,7 +352,7 @@ async function startStudio(){
   try{
     workspace=await api('workspace')
     bindings=JSON.parse(workspace.data.bindings||'{}')
-    for(let name of ['studio','layout','devices','effects','wled']){
+    for(let name of ['studio','layout','devices','effects','spatial','wled']){
       await new Promise((resolve,reject)=>{
         let script=document.createElement('script')
         script.onload=resolve;script.onerror=()=>reject(Error('Could not load '+name))

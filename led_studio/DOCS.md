@@ -4,11 +4,28 @@
 
 1. Start the app and select **Open web UI**. The first screen shows how many color lights were found and available, plus the total linked to this layout. Discovery sends no light commands.
 2. Select **Add lights** on the empty canvas or use **Devices → Discovered lights**. Pick one color light you can see, check its entity ID and select **Update layout**. If a fixture appears through several integrations, select only one. Avoid adding both a group and its members.
-3. Under **Devices**, select the linked light. Set its shape, optional LED count and wiring direction. A TV backlight can wrap three or four sides. Zones describe the visual preview. A single Home Assistant light receives one color, even with many simulated zones.
+3. Under **Devices**, select the linked light. Set its shape, optional LED count and wiring direction. A TV backlight can wrap three or four sides. Each numbered zone samples its own position. A single Home Assistant entity receives one color at a time.
 4. In **Studio**, drag the fixture, choose a palette, lower the brightness and save a scene. Reopen it under **Scenes**. Photos stay in the browser where you chose them. The app shares layouts and scenes across sessions, so edit in one window at a time.
 5. When ready to send commands, open the app's **Configuration** tab, disable `preview_only`, save, restart and reopen the UI. Select **Apply frame**, review the captured targets, then confirm. **Play on lights** appears when output is enabled and a Home Assistant entity is in the layout. A zero level turns the light off. For on/off lights, any positive level turns them on at their normal level. Re-enable preview and restart to block further output.
 
 **Apply frame** targets up to 32 linked entities once. If a light advertises effects, its menu also lets you select one. This sends that effect name and the requested brightness instead of a sampled color. Playback of that effect depends on the integration. It can continue independently until changed through the device or Home Assistant.
+
+## Map a fixture to the canvas
+
+Tap a light in Studio, then **Shape**. Select the type, review the diagram and choose **Save device**. A profile is shared by all scenes. Placement and rotation stay with the scene. A read-only model lookup during discovery can suggest a shape or set it for a newly linked RGB light. Existing devices keep their current shape. If the integration omits model information or the template API is restricted, choose the shape manually.
+
+For a Govee H7075, choose **Wall light**. The ribbed end marks the top of the housing. Numbering starts at the first illuminated band below it. Tap **↻ 90°** to rotate or drag an endpoint to match the mounting angle and size. Use **Reverse zone order** to swap the order of the outputs without moving the housing. For a TV, select three or four sides and match the start corner and direction to the installation.
+
+Try **Rainbow**, select the light and tap **Scene · Left to right** to change the field to **Top to bottom**. All points in one column of a horizontal rainbow see the same color. A vertical sweep shows different colors along an upright wall light. The numbered swatches follow the animation. Use **Follow palette** if the fixture has a fixed color. Use the shared palette under **Layout** for spatial sampling.
+
+### Physical output
+
+- **One color · blend all zones** averages the RGB samples for one light. Large strips use up to 128 evenly spaced samples for the blend.
+- **One color · follow one zone** sends the chosen numbered sample to the whole light.
+- **Separate color entities** requires one distinct RGB-capable light entity per zone. Under **Shape**, assign the actual segment entities in order. The whole-light entity is excluded from output. Avoid linking the same segments as standalone lights or through groups. Never assign duplicate integrations for the same physical fixture. Review the target list before sending.
+- Previewing or saving a shape sends no commands. Apply frame supports 32 total targets. Play on lights defaults to Skip per output and allows up to eight selected tracks within the existing rate budget. Start playback again after editing to capture the new map.
+
+A model match describes geometry only. It does not grant independent hardware access. The profile is an editable representation of the installation. It cannot detect which way the light is mounted.
 
 ## Which lights appear?
 

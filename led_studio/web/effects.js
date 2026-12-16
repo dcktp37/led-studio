@@ -66,10 +66,6 @@ for(let j=0;j<12;j++){
 let [x,y]=linePoint(pts,(j+.5)/12),v=rgb(colorAt(state.motion,x/w,y/h))
 for(let k=0;k<3;k++)sum[k]+=v[k]/12}
 return hex(sum)}
-function zoneColor(l,pts,w,h,zone,u,i){
-let q=wireColor(l,u,i);if(q)return q
-let [x,y]=linePoint(pts,(zone+.5)/l.zones)
-return colorAt(state.motion,x/w,y/h)}
 function fillMotion(image,lookup,m,t,kind){
 let {width:w,height:h,data:b}=image,k=0
 for(let y=0;y<h;y++)for(let x=0;x<w;x++){

@@ -1,3 +1,10 @@
+## 0.1.0-alpha.6
+
+- Tap a fixture and choose **Shape** to set its orientation and sample zones. Existing lights keep their placement.
+- Add a three-band H7075 wall light and recognize selected models during discovery.
+- Rotate devices on the canvas and inspect live samples. Preview, Apply frame and background playback use the same zone positions.
+- For single-color entities choose a blend or one zone. Map independent color entities for separate zone output.
+
 ## 0.1.0-alpha.5
 
 - Show color lights by default in Add lights and Devices. Label supported color formats.

@@ -1,6 +1,6 @@
 'use strict'
 shapes.Devices=shapes.Lights
-const kinds={point:'Single bulb or lamp',strip:'LED strip',bar:'Light bar',tv3:'TV strip · 3 sides',tv4:'TV strip · 4 sides'}
+const kinds={wall:'Wall light · H7075',point:'Single bulb or lamp',strip:'LED strip',bar:'Light bar',tv3:'TV strip · 3 sides',tv4:'TV strip · 4 sides'}
 const fields={x:'Left to right',y:'Top to bottom',diagonal:'Diagonal',radial:'Center outward'}
 const isFrame=k=>k==='tv3'||k==='tv4'
 const corners=['Bottom left','Top left','Top right','Bottom right']
@@ -14,7 +14,7 @@ let kind=d.icon==='tv'?'tv3':strip?'strip':'point'
 return {name:d.name,kind,leds:pixel?(id===13?120:60):strip&&d.example?30:null,zones:pixel?(id===13?120:60):1,corner:0,flip:false,mode:d.mode}}
 function useProfile(id,p){
 let d=data[id];d.baseIcon=d.baseIcon||d.icon
-d.icon=isFrame(p.kind)?'tv':p.kind==='point'?(['strip','tv'].includes(d.baseIcon)?'Lights':d.baseIcon):p.kind==='bar'?'floor':'strip'
+d.icon=p.kind==='wall'?'wall':isFrame(p.kind)?'tv':p.kind==='point'?(['strip','tv'].includes(d.baseIcon)?'Lights':d.baseIcon):p.kind==='bar'?'floor':'strip'
 d.name=p.name;d.mode=p.mode
 }
 for(const d of data){
@@ -23,9 +23,9 @@ if(!profiles[d.id]&&prev?.path&&!prev.kind&&(prev.name||prev.path.length>1&&d.ic
 profiles[d.id]={...profileFor(d.id),kind:prev.path.length>1?'strip':'point',leds:prev.leds||null,zones:prev.zones||1,flip:!!prev.flip,name:prev.name||d.name}}
 if(profiles[d.id])useProfile(d.id,profiles[d.id])
 }
-function profileSummary(p){return p.kind==='point'?kinds.point:(p.leds?p.leds+' LEDs':'LED count unset')+' · '+p.zones+(p.zones===1?' zone':' zones')}
+function profileSummary(p){if(p.kind==='wall')return 'Wall light · 3 bands';return p.kind==='point'?kinds.point:(p.leds?p.leds+' LEDs':'LED count unset')+' · '+p.zones+(p.zones===1?' zone':' zones')}
 function template(kind,c,s=1){
-const a=kind==='point'?[[0,0]]:kind==='strip'?[[-.17,0],[.17,0]]:kind==='bar'?[[0,.21],[0,-.21]]:[[-.187,.196],[-.187,-.196],[.187,-.196],[.187,.196]]
+const a=kind==='point'?[[0,0]]:kind==='wall'?[[0,-.21],[0,.21]]:kind==='strip'?[[-.17,0],[.17,0]]:kind==='bar'?[[0,.21],[0,-.21]]:[[-.187,.196],[-.187,-.196],[.187,-.196],[.187,.196]]
 if(kind==='tv4')a.push(a[0])
 return translate(a.map(p=>p.map(v=>v*s)),...c)}
 function syncLight(l,initial){
@@ -33,6 +33,7 @@ let p=profileFor(l.id),old=l.kind||(l.path.length>1?'strip':'point')
 if(old!==p.kind){
 let pos=center(l.path)
 l.path=template(p.kind,pos,initial||state.lights.length<4?1:.64)
+if(!initial)l.pathRatio=board.clientHeight?board.clientWidth/board.clientHeight:1.6
 }
 l.kind=p.kind;l.name=p.name;l.leds=p.leds;l.zones=p.zones;l.flip=p.flip;l.corner=p.corner
 if(p.kind==='point')l.lengthMode=false
@@ -55,22 +56,30 @@ const l=state.lights[i],strip=l.path.length>1
 modal('Layout · '+label(l),'<p>Placement and color mapping apply to this scene. The device profile is shared.</p>'+(strip?'<div class="chooser"><button class="secondary full" id="turn">Rotate 90°</button><button class="secondary full" id="mirror">Mirror</button></div><div class="chooser" style="margin-top:10px"><button class="secondary full" id="shrink">Smaller</button><button class="secondary full" id="grow">Larger</button></div><label class="field" for="flow">Color mapping</label><select id="flow"><option value="room">Use shared palette</option><option value="strip" '+(l.lengthMode?'selected':'')+'>Stretch palette along device</option></select>':'')+'<div class="actions"><button class="secondary" id="mappingOptions">Scene gradient</button><button class="primary" onclick="closeModal()">Done</button></div>')
 $('mappingOptions').onclick=arrange
 if(!strip)return
-function adjust(kind){
+for(let k of ['turn','mirror','shrink','grow'])$(k).onclick=()=>adjustLight(i,k)
+$('flow').onchange=()=>{record();l.lengthMode=$('flow').value==='strip';paint();toolbar()}
+}
+function adjustLight(i,kind){
+let l=state.lights[i]
 let c=center(l.path),r=board.clientWidth/board.clientHeight||1
 let next=l.path.map(([x,y])=>{x-=c[0];y-=c[1];if(kind==='turn')return [-y/r,x*r];if(kind==='mirror')return [-x,y];let s=kind==='grow'?1.2:1/1.2;return [x*s,y*s]})
 let f=Math.max(1,...next.flat().map(v=>Math.abs(v)/.48))
 if(Math.max(...next.flat().map(Math.abs))<.03)return
-record();l.path=translate(next.map(pair=>pair.map(v=>v/f)),...c);paint();toolbar()
-}
-for(let k of ['turn','mirror','shrink','grow'])$(k).onclick=()=>adjust(k)
-$('flow').onchange=()=>{record();l.lengthMode=$('flow').value==='strip';paint();toolbar()}
+record();l.path=translate(next.map(pair=>pair.map(v=>v/f)),...c);l.pathRatio=r;paint();toolbar()
+
 }
 function orderedPath(l,pts){
 if(l.kind!=='tv4'||!l.corner)return pts
 let a=pts.slice(0,4),k=l.corner
 return [...a.slice(k),...a.slice(0,k+1)]}
 function diagram(p,d){
-if(p.kind==='point')return '<span class="smallSymbol">'+icon(d.icon==='strip'||d.icon==='tv'?'Lights':d.icon)+'</span>'
+if(p.kind==='wall'){
+const colors=['#9a87ff','#eb85e8','#ffb16d']
+return '<svg viewBox="0 0 280 104" role="img" aria-label="Wall light, three horizontal bands"><rect x="120" y="5" width="40" height="94" rx="6" fill="#252636" stroke="#525267"/>'+
+  '<path d="M126 10v7m4-7v7m4-7v7m4-7v7m4-7v7m4-7v7m4-7v7m4-7v7" stroke="#67667b"/>'+
+  colors.map((_,j)=>{const z=p.flip?2-j:j;return '<rect x="123" y="'+(21+j*25)+'" width="34" height="23" rx="3" fill="'+colors[z]+'"/><text x="140" text-anchor="middle" style="fill:#18121d;font:bold 12px system-ui" y="'+(37+j*25)+'">'+(z+1)+'</text>'}).join('')+'</svg>'
+}
+if(p.kind==='point')return '<span class="smallSymbol">'+icon(['strip','tv','wall','floor'].includes(d.icon)?'Lights':d.icon)+'</span>'
 let pts=p.kind==='strip'?[[22,52],[258,52]]:p.kind==='bar'?[[140,89],[140,15]]:[[65,86],[65,18],[215,18],[215,86]]
 if(p.kind==='tv4')pts.push(pts[0])
 pts=orderedPath(p,pts);if(p.flip)pts.reverse()
@@ -102,31 +111,60 @@ let links=bindings[id]?['Home Assistant']:['Virtual'],active=routes[id]||links[0
 modal(fresh?'Virtual device':'Configure device',`<form id="profile">
 <small>${esc(bindings[id]||d.model)} · Device · Shared across scenes</small>
 <label for="nickname" class="field">Device name</label><input type="text" id="nickname" value="${esc(p.name)}" required maxlength="48" placeholder="TV backlight">
-<label class="field" for="kind">Device type</label><select id="kind">${opts(kinds,p.kind)}</select>
+<div class="line shapeHeading"><b>Fixture shape</b><small id="modelHint"></small></div>
+<input type="hidden" id="kind" value="${esc(p.kind)}">
+<div id="shapeGrid">${shapeChoices()}</div>
 <div class="mapView" id="deviceMap"></div>
-<div id="counts"><div class="chooser">
+<div id="counts"><div id="dimensions"><div class="chooser">
 <div><label class="field" for="countL">Physical LEDs</label><input id="countL" type="number" inputmode="numeric" min="1" max="10000" value="${p.leds||''}" placeholder="Unknown"></div>
-<div><label class="field" for="zones">Control zones</label><input id="zones" type="number" inputmode="numeric" min="1" max="10000" value="${p.zones}" required></div></div>
+<div><label class="field" for="zones">Sample zones</label><input id="zones" type="number" inputmode="numeric" min="1" max="10000" value="${p.zones}" required></div></div>
 <div class="line"><button class="bare" type="button" id="whole">One color</button><button type="button" id="per" class="bare">Per LED</button></div>
-<small id="explain"></small>
+</div><small id="explain"></small>
 <div id="cornerBox"><label for="corner" class="field">Start corner</label><select id="corner">${opts(corners,p.corner)}</select></div>
-<label class="field"><input type="checkbox" id="flip" ${p.flip?'checked':''}> Reverse wiring direction</label></div>
+<label class="field"><input type="checkbox" id="flip" ${p.flip?'checked':''}> Reverse zone order</label></div>
+<div id="outputFields" hidden>
+<label class="field" for="sendMode">Physical output</label>
+<select id="sendMode"></select><small id="outputHint"></small>
+<label class="field" id="sampleBox">Follow zone<input id="pickZone" type="number" min="1" inputmode="numeric" required></label>
+<div id="zoneRows"></div></div>
 <label for="cap" class="field">Light controls</label><select id="cap" ${editable?'':'disabled'}>${opts(modeNames,p.mode)}</select>
 <label for="source" class="field">Control path</label><select id="source">${opts(Object.fromEntries(links.map(v=>[v,v])),active)}</select>
 <div class="error" role="alert" id="error"></div><div class="actions"><button type="button" class="secondary" onclick="closeModal()">Cancel</button><button class="primary">${fresh?'Create device':'Save device'}</button></div></form>`)
 let auto=p.zones===p.leds&&p.zones>1
+const device=directory.find(v=>v.entity===bindings[id]),suggestion=suggestedKind(device)
+const outputs=mappingFields(id,p)
+$('modelHint').textContent=device?.model||''
+const buttons=$('shapeGrid').querySelectorAll('button')
+for(const button of buttons){
+  const kind=button.dataset.shape
+  if(suggestion===kind)button.classList.add('suggested')
+  button.onclick=()=>{
+    if($('kind').value===kind)return
+    $('kind').value=kind
+    auto=false
+    $('zones').value=kind===p.kind?p.zones:defaultSamples(kind)
+    $('countL').value=kind===p.kind?p.leds||'':''
+    $('flip').checked=kind===p.kind&&p.flip
+    refresh()
+  }
+}
 function read(){
 let kind=$('kind').value,mode=$('cap').value
-return {kind,name:$('nickname').value.trim(),mode,leds:kind==='point'?null:+$('countL').value||null,zones:kind==='point'||mode!=='rgb'?1:+$('zones').value||1,corner:kind==='tv4'?+$('corner').value:0,flip:$('flip').checked}}
+return {kind,name:$('nickname').value.trim(),mode,leds:kind==='point'||kind==='wall'?null:+$('countL').value||null,zones:kind==='point'||mode!=='rgb'?1:kind==='wall'?3:+$('zones').value||1,corner:kind==='tv4'?+$('corner').value:0,flip:$('flip').checked}}
 function refresh(){
 let a=read(),hidden=a.kind==='point'
 $('error').textContent=''
-$('counts').hidden=hidden;$('countL').disabled=hidden;$('zones').disabled=hidden||a.mode!=='rgb'
+const wall=a.kind==='wall'
+for(const button of buttons)button.setAttribute('aria-pressed',button.dataset.shape===a.kind)
+$('counts').hidden=hidden;$('dimensions').hidden=wall
+$('countL').disabled=hidden||wall;$('zones').disabled=hidden||wall||a.mode!=='rgb'
+outputs?.refreshOutputs(a)
+if($('outputFields').hidden)$('pickZone').disabled=true
 if(a.mode!=='rgb')$('zones').value=1
 $('per').disabled=!a.leds||a.mode!=='rgb'
 $('cornerBox').hidden=a.kind!=='tv4'
 $('deviceMap').innerHTML=diagram(a,d)
-$('explain').textContent=a.zones>1?'Simulated zones only. Actual control depends on the integration.':'All LEDs share one color. Increasing the LED count does not unlock more control zones.'}
+$('explain').textContent=wall?'H7075 · Three bands. The ribbed end is the top. Rotate the fixture in Studio.':a.zones>1?'Each zone samples the canvas at its own position.':'All LEDs share one color.'}
 $('profile').oninput=e=>{if(e.target.id==='zones')auto=false;if(auto&&e.target.id==='countL')$('zones').value=$('countL').value||1;refresh()}
 $('whole').onclick=()=>{auto=false;$('zones').value=1;refresh()}
 $('per').onclick=()=>{auto=true;$('zones').value=$('countL').value;refresh()}
@@ -135,10 +173,12 @@ $('profile').onsubmit=e=>{
 e.preventDefault();let a=read()
 if(!a.name){$('error').textContent='Enter a device name.';return}
 if(a.leds&&a.zones>a.leds){$('error').textContent='Control zones cannot exceed the physical LED count.';return}
+const error=outputs?.save(a)
+if(error){$('error').textContent=error;return}
 if(fresh)id=addModel(a.kind==='point'?a.mode==='white'?2:1:0)
 profiles[id]=a;routes[id]=$('source').value;useProfile(id,a);selected=id;activeBend=null
 let ok=true
 try{workspaceStore.setItem('ledExtras',JSON.stringify(data.slice(legacyCount).map(d=>d.template)));workspaceStore.setItem('deviceProfilesV1',JSON.stringify(profiles));workspaceStore.setItem('ledPathsV1',JSON.stringify(routes))}catch{ok=false}
-closeModal();render();storeLayout();toast(ok?(fresh?'Created device. Choose Add to layout to place it.':'Device updated across scenes'):'Storage unavailable. Device updated for this session.')
+closeModal();render();storeLayout();flushWorkspace();toast(ok?(fresh?'Created device. Choose Add to layout to place it.':'Device updated across scenes'):'Storage unavailable. Device updated for this session.')
 }
 }

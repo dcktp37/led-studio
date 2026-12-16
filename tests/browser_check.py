@@ -14,6 +14,7 @@ import json
 with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync_playwright() as pw:
     ha = FakeCore()
     ha.states.extend(row('fixture_'+str(i), 'rgb', 'unavailable' if i<6 else 'off') for i in range(29))
+    ha.models = [["light.fixture_8","Outdoor Wall Light","H7075"]]
     path = Path(root)
     (path / 'options.json').write_text('{"preview_only":false,"log_level":"debug"}')
     http = s.ThreadingHTTPServer(("127.0.0.1", 0), s.Handler)
@@ -45,6 +46,62 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), sync
     page.locator(".foundDevice").filter(has_text='light.wall').click()
     page.wait_for_selector("#saved:has-text('1 linked here')")
     assert page.is_hidden("#stream") and not ha.calls
+    page.click("#inspector .shapeAction")
+    page.click('[data-shape="wall"]')
+    page.wait_for_selector('#outputFields')
+    page.select_option('#sendMode', 'sample')
+    page.fill('#pickZone', '2')
+    page.click('#profile .primary')
+    page.wait_for_selector("#samples .sent:has-text('Use 2')")
+    assert page.locator("#samples [data-z]").count() == 3
+    page.click('#canvasDirection')
+    page.wait_for_function("new Set([...document.querySelectorAll('#samples [data-z]')].map(e=>e.style.getPropertyValue('--zone'))).size === 3")
+    page.click('[aria-label="Rotate 90 degrees"]')
+    page.wait_for_function("new Set([...document.querySelectorAll('#samples [data-z]')].map(e=>e.style.getPropertyValue('--zone'))).size === 1")
+    page.click("#inspector .shapeAction")
+    page.select_option("#sendMode","split")
+    for i in range(3):
+        page.select_option(f'[data-zone="{i}"]', "light.fixture_"+str(6+i))
+    page.click("#profile .primary")
+    page.wait_for_selector("#inspector:has-text('Separate outputs')")
+    page.evaluate("flushWorkspace()")
+    page.reload()
+    page.wait_for_selector("#saved:has-text('1 linked here')")
+    page.click("#members .grip")
+    page.wait_for_selector("#inspector:has-text('Separate outputs')")
+    assert page.evaluate("Math.abs(state.lights[0].path[0][1]-state.lights[0].path[1][1])<.001")
+    assert not ha.calls
+    page.close()
+    # A new fixture with a known model starts with the right geometry.
+    http.studio = s.Studio(path / 'model',ha)
+    http.studio.preview = False
+    page = browser.new_page(viewport={"width":390,"height":844}, has_touch=True, is_mobile=True)
+    page.set_default_timeout(5000)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto("http://127.0.0.1:%d/" % http.server_port)
+    page.click("#linkFirst")
+    page.fill("#findLight","H7075")
+    page.check("#rows input")
+    page.click("#addSelected")
+    page.wait_for_selector("#samples .sent:has-text('Blend')")
+    page.click('#canvasDirection')
+    page.click("#inspector .shapeAction")
+    page.select_option("#sendMode","split")
+    for i in range(3):
+        page.select_option(f'[data-zone="{i}"]', "light.fixture_"+str(10+i))
+    page.click("#profile .primary")
+    page.click("#applyNow")
+    page.click("#sendNow")
+    page.wait_for_selector("#modal:has-text('3 of 3')")
+    assert len(ha.calls)==3
+    assert len({tuple(p['rgb_color']) for _,p in ha.calls})==3
+    assert all(p['entity_id']!='light.fixture_8' for _,p in ha.calls)
+    ha.calls.clear()
+    page.click("#modal .icon")
+    page.click("#stream")
+    assert page.locator("#rateList select").count()==3
+    assert page.is_disabled("#playNow")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.close()
     # Upgrade an auto-saved sample room. No manual clearing should be needed.
     other=path / 'upgrade'

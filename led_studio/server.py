@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 
-VERSION = "0.1.0-alpha.5"
+VERSION = "0.1.0-alpha.6"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")
@@ -75,7 +75,8 @@ def parse_light(row):
     effects = a.get("effect_list")
     effects = [v for v in effects if isinstance(v, str) and 0 < len(v) <= 150] if (
         flags & 4 and isinstance(effects, list)) else []
-    return dict(transition=bool(flags & 32), effects=effects, entity=key, name=str(a.get("friendly_name") or key)[:100],
+    model = " ".join(v for k in ("model", "model_id") if isinstance(v := a.get(k), str))
+    return dict(model=model[:128], transition=bool(flags & 32), effects=effects, entity=key, name=str(a.get("friendly_name") or key)[:100],
                 mode=kind, color_modes=sorted(modes & RGB), available=row.get("state") in ("on", "off"),
                 on=row.get("state") == "on", minK=min(low, high), maxK=max(low, high))
 
@@ -109,7 +110,7 @@ def core(path, payload=None):
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
         raise Problem(503, "Supervisor token missing")
-    conn = HTTPConnection("supervisor", timeout=7)
+    conn = HTTPConnection("supervisor", timeout=2 if path == "template" else 7)
     try:
         headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
         conn.request("POST" if payload else "GET", "/core/api/" + path,
@@ -117,7 +118,7 @@ def core(path, payload=None):
         response = conn.getresponse()
         if not 200 <= response.status < 300:
             raise Problem(502, f"Home Assistant HTTP {response.status}")
-        if payload:
+        if payload and path != "template":
             return None
         return json.load(response)
     except (OSError, HTTPException, ValueError) as exc:
@@ -304,7 +305,29 @@ class Studio:
         event(logging.DEBUG, "workspace_saved", revision=rev+1, size=len(new))
         return {"rev": rev+1}
 
-    def lights(self, *, for_output=False):
+    def attach_models(self, lights):
+        # One fixed, read-only query per UI scan. No user input enters Jinja.
+        # Some installations restrict template access. Color discovery still works.
+        query = """{% set ns = namespace(rows=[]) %}
+        {% for s in states.light %}
+        {% set ns.rows = ns.rows + [[s.entity_id,device_attr(s.entity_id,'model') or '',
+                                      device_attr(s.entity_id,'model_id') or '']] %}
+        {% endfor %}{{ ns.rows | to_json }}"""
+        try:
+            rows = self.ha("template", {"template": query})
+        except Problem as err:
+            event(logging.DEBUG, "model_lookup_unavailable", reason=err.msg)
+            return
+        if not isinstance(rows, list):
+            return
+        by_key = {d["entity"]: d for d in lights}
+        for row in rows:
+            if isinstance(row, list) and len(row) == 3 and all(isinstance(v, str) for v in row):
+                d = by_key.get(row[0])
+                if d is not None:
+                    d["model"] = " ".join(dict.fromkeys(v for v in row[1:] + [d["model"]] if v))[:128]
+
+    def lights(self, *, for_output=False, include_models=False):
         start = time.monotonic()
         try:
             states = self.ha("states")
@@ -316,6 +339,8 @@ class Studio:
             self.last_scan = ex.msg
             event(logging.ERROR, "discovery_failed", reason=ex.msg)
             raise
+        if include_models and lights:
+            self.attach_models(lights)
         self.count, self.last_scan = len(lights), "OK"
         event(logging.INFO, "discovery", lights=len(lights),
               color=sum(d["mode"] == "rgb" for d in lights),
@@ -446,7 +471,7 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/playback":
                 return self.reply(200, app.playback_status())
             if route == "/api/lights":
-                return self.reply(200, app.lights())
+                return self.reply(200, app.lights(include_models=True))
             if route == "/api/logs":
                 return self.reply(200, app.status())
             file = "index.html" if route == "/" else route[1:]

@@ -28,6 +28,8 @@ class FakeCore:
     def __call__(self, path, payload=None):
         if path == "states":
             return self.states
+        if path == "template":
+            return getattr(self, "models", [])
         self.calls.append((path, payload))
         if payload["entity_id"] == "light.porch":
             raise s.Problem(502, "Home Assistant HTTP 500")
@@ -48,6 +50,24 @@ class AppTest(unittest.TestCase):
         self.assertFalse(lights[2]["available"])
         self.assertTrue(lights[1]["available"])
         self.assertEqual(self.core.calls, [])
+
+    def test_optional_models(self):
+        self.core.models = [["light.wall", "Outdoor Wall Light", "H7075"],
+                            ["light.porch", "Excluded", ""], [None, 42, {}]]
+        self.core.states[1]["attributes"]["model"] = "H6076"
+        lights = {d["entity"]: d for d in self.app.lights(include_models=True)}
+        self.assertEqual(lights["light.wall"]["model"], "Outdoor Wall Light H7075")
+        self.assertEqual(lights["light.lamp"]["model"], "H6076")
+        self.assertNotIn("light.porch", lights)
+        self.assertFalse(self.core.calls)
+
+    def test_template_access_denied(self):
+        def restricted(path, payload=None):
+            if path == "template":
+                raise s.Problem(502, "Home Assistant HTTP 403")
+            return self.core(path, payload)
+        self.app.ha = restricted
+        self.assertEqual(self.app.lights(include_models=True), self.app.lights())
 
     def test_reported_color_modes(self):
         for mode in ("rgb", "rgbw", "rgbww", "hs", "xy"):

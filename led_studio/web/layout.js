@@ -48,9 +48,32 @@ $('background').innerHTML=icon('photo')+(state.photo?'Photo':'Add photo')
 $('viewtools').innerHTML=btn('minus','Zoom out','scaleView(-.5)',zoom<=1)+'<button class="zoomValue" title="Fit layout" onclick="scaleView(1-zoom)">'+Math.round(zoom*100)+'%</button>'+btn('plus','Zoom in','scaleView(.5)',zoom>=4)+btn(visible?'eye':'hide',visible?'Hide labels':'Show labels','markers()')+btn(large?'close':'expand',large?'Exit full screen':'Full screen','expand()')
 $('tray').innerHTML='<small>Virtual</small>'+types.map(([n,ic],i)=>'<button onpointerdown="take(event,null,'+i+')" onclick="tapTemplate(event,'+i+')">'+icon(ic)+n+'</button>').join('')+'<button onclick="pickLights()">'+icon('plus')+'Existing</button>'
 fit();inspect()}
+function cycleDirection(){
+  const keys=Object.keys(fields)
+  const next=keys[(keys.indexOf(state.field||'x')+1)%keys.length]
+  change(()=>{state.field=next;state.byOrder=false;state.lights[here()].lengthMode=false})
+}
 function inspect(){
-let i=here(),l=state.lights[i]
-$('inspector').innerHTML=!l?'<span>'+(state.lights.length?'Drag lights to position them. Tap a light to edit.':'Add a Home Assistant light or try a virtual device.')+'</span>': '<div style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(label(l))+'</b><small>'+(l.path.length>1?(l.leds?l.leds+' LEDs':'LED count unset')+' · '+l.zones+(l.zones===1?' zone':' zones'):esc(bindings[l.id]||'Virtual'))+'</small></div><div class="mini">'+(!isFrame(l.kind)&&l.path.length>2&&activeBend>0&&activeBend<l.path.length-1?btn('minus','Remove bend','deleteBend()'):'')+'<button onclick="configure('+i+')">'+icon('edit')+'Device'+'</button><button onclick="transformLight('+i+')">Layout</button><button onclick="light('+i+')">Light</button>'+btn('trash','Remove from layout','removeLight()')+'</div>'
+  const i=here(),l=state.lights[i],el=$('inspector')
+  if(!l){
+    el.innerHTML='<span>'+(state.lights.length?'Tap a light to choose its shape or drag to move it.':'Add a Home Assistant light or try a virtual device.')+'</span>'
+    return
+  }
+  const profile=profileFor(l.id),linked=!!bindings[l.id]
+  const zoneCount=l.zones>1, mapped=!!profile.zoneLinks
+  const hint=!zoneCount?bindings[l.id]||'Virtual':l.zones+' zones · '+(!linked?'Preview':mapped?'Separate outputs':'One output')
+  const removable=l.kind==='strip'&&activeBend>0&&activeBend<l.path.length-1
+  const suggestion=suggestedKind(directory.find(d=>d.entity===bindings[l.id]))
+  const name=suggestion&&l.kind==='point'?'Shape · '+shapeLabels[suggestion]:'Shape'
+  el.innerHTML='<div style="min-width:0;overflow-wrap:anywhere"><b>'+esc(label(l))+'</b><small>'+esc(hint)+'</small></div>'+
+    '<div class="mini">'+(removable?btn('minus','Remove bend','deleteBend()'):'')+
+    '<button class="shapeAction" onclick="configure('+i+')">'+icon('edit')+name+'</button>'+
+    (l.path.length>1?'<button onclick="adjustLight('+i+',&quot;turn&quot;)" aria-label="Rotate 90 degrees">↻ 90°</button><button onclick="transformLight('+i+')">Layout</button>':'')+
+    '<button onclick="light('+i+')">Light</button>'+btn('trash','Remove from layout','removeLight()')+'</div>'+
+    (zoneCount?'<div class="sampling"><button onclick="cycleDirection()" id="canvasDirection">Scene · '+(l.lengthMode?'Along device':state.byOrder?'List order':fields[state.field||'x'])+' ↻</button>'+
+      (l.color?'<button onclick="light('+i+')">Fixed color</button>':'')+'</div><div id="samples" aria-label="Live zone colors">'+
+      Array.from({length:Math.min(l.zones,32)},(_,j)=>'<span data-z="'+j+'">'+(j+1)+'</span>').join('')+
+      (l.zones>32?'<small>…</small>':'')+(linked&&!mapped?'<span class="sent">'+(profile.sampleZone==null?'Blend':'Use '+(profile.sampleZone+1))+'</span>':'')+'</div>':'')
 }
 function deleteBend(){change(()=>{state.lights[here()].path.splice(activeBend,1);activeBend=null})}
 function removeLight(){if(here()>=0)change(()=>{state.lights.splice(here(),1);selected=null;state.group='My layout'})}
@@ -75,6 +98,14 @@ frame=0;const w=board.clientWidth,h=board.clientHeight;if(!w||!h)return
 ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);ctx.clearRect(0,0,w,h)
 if(photo){ctx.drawImage(photo,0,0,w,h);ctx.fillStyle='#0808143d';ctx.fillRect(0,0,w,h)}
 if(state.motion&&(state.lights.length||photo))paintField(ctx,w,h)
+else if(!photo&&!state.byOrder&&state.lights.some(l=>l.zones>1)){
+  const direction=state.field||'x'
+  ctx.save();ctx.scale(w,h)
+  const gradient=direction==='radial'?ctx.createRadialGradient(.5,.5,0,.5,.5,Math.SQRT1_2):
+    ctx.createLinearGradient(0,0,direction==='y'?0:1,direction==='x'?0:1)
+  state.colors.forEach(s=>gradient.addColorStop(s.x,s.c))
+  ctx.globalAlpha=.36;ctx.fillStyle=gradient;ctx.fillRect(0,0,1,1);ctx.restore()
+}
 targets=[]
 function dot([x,y],r,color,outline,width=1.5){ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fillStyle=color;ctx.fill();if(outline){ctx.lineWidth=width;ctx.strokeStyle=outline;ctx.stroke()}}
 function text(t,x,y,c='#fff',size=13){ctx.fillStyle=c;ctx.font='550 '+size+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,x,y)}
@@ -82,7 +113,14 @@ if(!state.lights.length&&!photo)return
 const symbols=[]
 state.lights.forEach((l,i)=>{
 let pts=l.path.map(([x,y])=>[x*w,y*h]),o=output(i),sel=l.id===selected,strip=pts.length>1
-const c=o.v?o.c:'#595a6a'
+const c=o.v?o.c:'#595a6a',wall=l.kind==='wall',map=strip?lightMap(l,i):null
+if(sel&&l.zones>1){
+  const samples=$('samples')
+  if(samples){
+    for(const tile of samples.querySelectorAll('[data-z]'))tile.style.setProperty('--zone',o.v?map.color(+tile.dataset.z):c)
+    samples.querySelector('.sent')?.style.setProperty('--zone',c)
+  }
+}
 ctx.save();ctx.globalAlpha=.34+.66*o.v/100
 if(!strip){
 let p=pts[0],g=ctx.createRadialGradient(...p,0,...p,Math.min(90,w*.145))
@@ -90,23 +128,38 @@ g.addColorStop(0,c+'c5');g.addColorStop(.36,c+'44');g.addColorStop(1,c+'00');dot
 dot(p,18,'#191922d9',sel?'#ffffff':c,sel?2.5:1.6)
 ctx.save();ctx.translate(p[0]-11,p[1]-11);ctx.scale(.92,.92);ctx.strokeStyle=c;ctx.lineWidth=2;ctx.lineCap='round';ctx.stroke(new Path2D(shapes[data[l.id].icon]));ctx.restore()
 targets.push({p,i,r:23})
+}else if(wall){
+  const width=drawWall(pts,map,c,l,sel,text,o.v)
+  targets.push({i,a:pts[0],b:pts[1],r:Math.max(18,width/2+3)})
+  if(sel)pts.forEach((p,j)=>symbols.push(()=>{
+    dot(p,6,'#262239','#f4ebff',2)
+    targets.push({p,i,j,r:Math.min(16,dist(...pts)/4)})
+  }))
 }else{
 ctx.lineCap='round';ctx.lineJoin='round'
 let len=0
 for(let j=1;j<pts.length;j++){let a=pts[j-1],b=pts[j];len+=dist(a,b);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.lineWidth=3;ctx.strokeStyle='#42404d';ctx.stroke();targets.push({i,a,b})}
-let wire=orderedPath(l,pts);let count=l.leds||Math.ceil(len/2),dots=Math.max(1,Math.min(count,Math.ceil(len*1.2))),spacing=len/Math.max(count-1,1),radius=l.leds?clamp(spacing*.36,1.3,5.5):3
-let sequence=[]
+let count=l.leds||Math.ceil(len/2),dots=Math.max(1,Math.min(count,Math.ceil(len*1.2))),spacing=len/Math.max(count-1,1),radius=l.leds?clamp(spacing*.36,1.3,5.5):3
+let sequence=[],colors=[]
 for(let k=0;k<dots;k++){
-let t=l.kind==='tv4'?(k+.5)/dots:dots===1?.5:k/(dots-1),p=linePoint(wire,t),zone=Math.min(l.zones-1,Math.floor(t*l.zones)),u=l.zones===1?.5:zone/(l.zones-1)
-let hue=c
-if(o.v&&l.zones>1&&data[l.id].mode==='rgb'&&!l.color)hue=state.motion?zoneColor(l,wire,w,h,zone,u,i):sample(l.lengthMode||state.byOrder?(l.flip?1-u:u):fieldAt(linePoint(wire,l.kind==='tv4'?(zone+.5)/l.zones:u),w,h))
-sequence.push([p,hue])}
+  const t=l.kind==='tv4'?(k+.5)/dots:dots===1?.5:k/(dots-1),[x,y]=map.at(t)
+  const zone=Math.min(l.zones-1,Math.floor((k+.5)/dots*l.zones))
+  const hue=o.v&&l.zones>1&&data[l.id].mode==='rgb'?(colors[zone]??=map.color(zone)):c
+  sequence.push([[x*w,y*h],hue])
+}
 ctx.save();ctx.globalAlpha*=.16
 for(let [p,color] of sequence)dot(p,radius*2.7,color)
 ctx.restore()
 for(let [p,color] of sequence){dot(p,radius,color);if(spacing>2.5)dot(p,radius*.48,'#ffffff9e')}
-if(sel){pts.forEach((p,j)=>{symbols.push(()=>{dot(p,8,activeBend===j?'#c3abff':'#191923','#fff',2);dot(p,3,c);if(j===(l.kind==='tv4'?l.corner:l.flip?pts.length-1:0)){dot(p,10,'#eee3ff');text('1',p[0],p[1],'#292237',12)}targets.push({p,i,j,r:18})})
-if(!isFrame(l.kind)&&j&&dist(p,pts[j-1])>60){let m=p.map((v,k)=>(v+pts[j-1][k])/2);symbols.push(()=>{dot(m,10,'#24232f','#b7aec7');text('+',m[0],m[1]-1,'white',16);targets.push({p:m,i,j,insert:true,r:16})})}})}
+if(sel&&l.zones>1&&l.zones<=16){
+  for(let z=0;z<l.zones;z++){
+    let [x,y]=map.position(z);x*=w;y*=h
+    dot([x,y],4,'#16131eee',map.color(z),2)
+    if(z===0||len/l.zones>30){dot([x,y],8,z===0?'#fff':'#141223cb');text(z+1,x,y,z===0?'#201732':'white',10)}
+  }
+}
+if(sel){pts.forEach((p,j)=>{symbols.push(()=>{dot(p,8,activeBend===j?'#c3abff':'#191923','#fff',2);dot(p,3,c);if(l.zones===1&&j===(l.kind==='tv4'?l.corner:l.flip?pts.length-1:0)){dot(p,10,'#eee3ff');text('1',p[0],p[1],'#292237',12)}targets.push({p,i,j,r:18})})
+if(l.kind==='strip'&&j&&dist(p,pts[j-1])>60){let m=p.map((v,k)=>(v+pts[j-1][k])/2);symbols.push(()=>{dot(m,10,'#24232f','#b7aec7');text('+',m[0],m[1]-1,'white',16);targets.push({p:m,i,j,insert:true,r:16})})}})}
 }
 ctx.restore()
 if(visible){
@@ -114,7 +167,7 @@ let center=strip?linePoint(pts,.5):pts[0],name=label(l)
 if(w<530&&!bindings[l.id])name=name.replace('TV backlight','TV').replace('Table lamp','Lamp')
 let t=(bindings[l.id]?'':'Virtual · ')+name+(strip&&l.leds?' · '+l.leds+' LEDs':''),size=w<530?12:13
 ctx.font='550 '+size+'px system-ui'
-let length=Math.min(w-6,ctx.measureText(t).width+20),x=clamp(center[0],length/2+2,w-length/2-2),y=clamp(center[1]+(strip?(center[1]<h*.5?-32:32):36),15,h-15)
+let length=Math.min(w-6,ctx.measureText(t).width+20),x=clamp(center[0],length/2+2,w-length/2-2),y=clamp(center[1]+(wall?(center[1]<h/2?1:-1)*(Math.abs(pts[1][1]-pts[0][1])/2+32):strip?(center[1]<h*.5?-32:32):36),15,h-15)
 ctx.fillStyle=sel?'#322943f5':'#1f1f29ed';ctx.beginPath();ctx.roundRect(x-length/2,y-13,length,26,8);ctx.fill();ctx.lineWidth=1;ctx.strokeStyle=sel?'#ae92e7':'#ffffff1f';ctx.stroke();text(t,x,y,sel?'#e7dbff':'#e0dfe7',size);targets.push({i,rect:[x,y,length]})
 }
 })
@@ -123,7 +176,7 @@ function hit(p){return targets.slice().reverse().find(t=>{
 if(t.rect)return Math.abs(p[0]-t.rect[0])<=t.rect[2]/2&&Math.abs(p[1]-t.rect[1])<15
 if(t.p)return dist(p,t.p)<t.r
 let [x,y]=t.a,dx=t.b[0]-x,dy=t.b[1]-y,u=clamp(((p[0]-x)*dx+(p[1]-y)*dy)/(dx*dx+dy*dy||1),0,1)
-return dist(p,[x+dx*u,y+dy*u])<15})}
+return dist(p,[x+dx*u,y+dy*u])<(t.r||15)})}
 function position(e){let r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
 function translate(start,dx,dy){
 let move=[dx,dy].map((v,k)=>clamp(v,.015-Math.min(...start.map(p=>p[k])),.985-Math.max(...start.map(p=>p[k]))))
@@ -142,7 +195,12 @@ let {target,l,x,y,start,sx,sy}=gesture,dx=e.clientX-x,dy=e.clientY-y
 if(!l){stage.scrollLeft=sx-dx;stage.scrollTop=sy-dy;return}
 if(!gesture.moved&&Math.hypot(dx,dy)<3)return
 gesture.moved=true
-if(target.j!==undefined&&isFrame(l.kind))resizeCorner(l,start,target.j,dx/board.clientWidth,dy/board.clientHeight);else if(target.j!==undefined)l.path[target.j]=position(e).map((v,k)=>clamp(v/(k?board.clientHeight:board.clientWidth),.015,.985))
+if(target.j!==undefined)l.pathRatio=board.clientWidth/board.clientHeight||1.6
+if(target.j!==undefined&&l.kind==='wall'){
+  const next=position(e).map((v,k)=>clamp(v/(k?board.clientHeight:board.clientWidth),.015,.985))
+  const other=start[1-target.j]
+  if(Math.hypot((next[0]-other[0])*board.clientWidth,(next[1]-other[1])*board.clientHeight)>=54)l.path[target.j]=next
+}else if(target.j!==undefined&&isFrame(l.kind))resizeCorner(l,start,target.j,dx/board.clientWidth,dy/board.clientHeight);else if(target.j!==undefined)l.path[target.j]=position(e).map((v,k)=>clamp(v/(k?board.clientHeight:board.clientWidth),.015,.985))
 else l.path=translate(start,dx/board.clientWidth,dy/board.clientHeight)
 draw()}
 canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{

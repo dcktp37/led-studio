@@ -39,3 +39,27 @@ input[type=number]{width:100%;background:#272730;padding:11px;color:white;border
 #profile input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
 #profile .mapView text{font-size:12px;fill:#f2ebff}
 @media(max-width:650px){#inspector{flex-wrap:wrap}#inspector .mini{flex-wrap:wrap}#inspector .mini button{font-size:13px}#inspector>div:first-child{max-width:100%}#deviceCards{gap:12px}#profile .actions{gap:8px}.title .primary{padding:0 12px}}
+.shapeHeading{margin:16px 0 8px;font-size:14px;gap:8px}
+.shapeHeading small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#shapeGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+#shapeGrid button{flex-direction:column;position:relative;gap:5px;line-height:1.2;min-height:67px;border:1px solid #42424f;border-radius:12px;background:#25252e;color:#dad8e3;font-size:13px}
+#shapeGrid button[aria-pressed=true]{color:#dfceff;background:#393050;border-color:#c3abff}
+#shapeGrid button.suggested:before{position:absolute;content:'';background:#77edbd;width:6px;height:6px;right:9px;top:9px;border-radius:100%}
+#shapeGrid svg{width:25px;height:25px}
+#outputHint,#explain{margin-top:7px;line-height:1.45;color:#bdbbc8}
+#outputFields{border-top:1px solid #43434f;margin:12px 0}
+#zoneRows select,#sampleBox input{margin-top:5px}
+#profile input:disabled{opacity:.7}
+#inspector{flex-wrap:wrap}
+#inspector .mini{flex-wrap:wrap}
+#inspector .mini button{min-height:40px}
+#inspector .mini .shapeAction{color:#251b38;background:#c3abff}
+#samples{width:100%;display:flex;align-items:center;gap:6px;overflow-x:auto;padding:2px 0 6px}
+#samples span{border-radius:7px;min-width:30px;flex:1;padding:5px;text-align:center;background:var(--zone);color:white;font-size:12px;font-weight:650;text-shadow:0 0 4px #000,0 1px 3px #000}
+#samples .sent{min-width:88px;flex:0 0 auto;border:1px solid #fff9;margin-left:6px}
+
+.sampling{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#inspector .sampling button{color:#cdb6ff;background:#292337;font-size:13px}
+#inspector .sampling button:hover{background:#362c4a}
+#inspector .sampling{margin-right:auto}
+#profile #zoneRows select{font-size:16px}
