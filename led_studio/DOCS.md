@@ -24,6 +24,17 @@ Protocol references include [Govee LAN Control](https://app-h5.govee.com/user-ma
 
 **Apply frame** targets up to 32 linked entities once. If a light advertises effects, its menu also lets you select one. This sends that effect name and the requested brightness instead of a sampled color. Playback of that effect depends on the integration. It can continue independently until changed through the device or Home Assistant.
 
+## Color palette
+
+The palette is one gradient shared by lights that follow the scene. The dots mark colors along it. **Rainbow** starts and ends with the same red so the moving pattern loops smoothly. The scene direction decides where the gradient runs across the layout.
+
+- Tap a dot to change or remove its color. Use **+** to add a color. A palette holds two to seven stops.
+- Drag dots closer together for a sharper change. Spread them out for a longer blend. The two arrows reverse the colors. The shuffle icon selects a random still palette.
+- **Scene brightness** scales each light’s own level. A light set to 50% with scene brightness at 82% receives 41%.
+- **Speed** controls motion. **Pattern repetitions** changes how many times the pattern fits across the layout. **Background visibility** affects only the editor preview.
+
+For an upright wall light try **Top to bottom**. With a horizontal rainbow, all three bands sample the same column. **One output** means the whole light gets a single color per update. The three numbered swatches show what the canvas samples at each band.
+
 ## Map a fixture to the canvas
 
 Tap a light in Studio, then **Shape** to review its diagram. Manual adjustments are under **Advanced settings**. A profile is shared by all scenes. Placement and rotation stay with the scene. A read-only registry lookup checks model, controller identifiers and device membership. Known models replace default bulb profiles in place. Custom paths, manual routes and explicit segment assignments take precedence.

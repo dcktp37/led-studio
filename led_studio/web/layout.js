@@ -65,7 +65,7 @@ function inspect(){
   const removable=l.kind==='strip'&&activeBend>0&&activeBend<l.path.length-1
   const suggestion=suggestedKind(lookup(routed(l.id)))
   const name=suggestion&&l.kind==='point'?'Shape · '+shapeLabels[suggestion]:'Shape'
-  el.innerHTML='<div style="min-width:0;overflow-wrap:anywhere"><b>'+esc(label(l))+'</b><small>'+esc(hint)+'</small></div>'+
+  el.innerHTML='<div class="fixtureLabel"><b>'+esc(label(l))+'</b><small>'+esc(hint)+'</small></div>'+
     '<div class="mini">'+(removable?btn('minus','Remove bend','deleteBend()'):'')+
     '<button class="shapeAction" onclick="configure('+i+')">'+icon('edit')+name+'</button>'+
     (l.path.length>1?'<button onclick="adjustLight('+i+',&quot;turn&quot;)" aria-label="Rotate 90 degrees">↻ 90°</button><button onclick="transformLight('+i+')">Layout</button>':'')+

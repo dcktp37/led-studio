@@ -51,9 +51,38 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.wait_for_selector('#outputFields')
     page.select_option('#sendMode', 'sample')
     page.fill('#pickZone', '2')
+    page.fill('#nickname', 'Front Light')
     page.click('#profile .primary')
     page.wait_for_selector("#samples .sent:has-text('Use 2')")
     assert page.locator("#samples [data-z]").count() == 3
+    # The inspector used to stack the fixture name one letter at a time.
+    # Test its own geometry as the viewport hides overflow from the page.
+    for width in (320, 365, 390, 440, 650, 651, 390):
+        page.set_viewport_size({"width":width, "height":844})
+        metrics = page.locator("#inspector").evaluate('''panel => {
+            const name=panel.querySelector('b'), line=document.createRange()
+            line.selectNodeContents(name)
+            const rect=panel.getBoundingClientRect()
+            const controls=[...panel.querySelectorAll('button, #samples, .fixtureLabel')]
+            return {name:name.textContent,lines:line.getClientRects().length,
+                    overflow:panel.scrollWidth-panel.clientWidth,
+                    inside:controls.every(el=>{
+                        const r=el.getBoundingClientRect()
+                        return r.left>=rect.left-1 && r.right<=rect.right+1
+                    }), rowGap:panel.querySelector('.mini').getBoundingClientRect().top-
+                        panel.querySelector('.fixtureLabel').getBoundingClientRect().bottom}
+        }''')
+        assert metrics['name']=='Front Light' and metrics['lines']==1, (width,metrics)
+        assert metrics['inside'] and metrics['overflow']<=1, (width,metrics)
+        if width <= 650:
+            assert metrics['rowGap']>=0, (width,metrics)
+    assert page.locator("#bar .stop").count()==7
+    assert page.locator("#paletteHint").is_visible()
+    assert page.locator("#brightness label").inner_text()=="Scene brightness"
+    page.locator("#bar .stop").nth(3).tap()
+    page.wait_for_selector("#modal:has-text('Color 4 of 7')")
+    assert '50%' in page.inner_text('#modal')
+    page.click("#modal .icon")
     page.click('#canvasDirection')
     page.wait_for_function("new Set([...document.querySelectorAll('#samples [data-z]')].map(e=>e.style.getPropertyValue('--zone'))).size === 3")
     page.click('[aria-label="Rotate 90 degrees"]')

@@ -72,11 +72,11 @@ $('nav').innerHTML=['Studio','Scenes','Devices'].map(n=>'<button class="'+(page=
 $('studio').hidden=page!=='Studio';$('other').hidden=page==='Studio'
 updateStatus();if(page!=='Studio')return page==='Devices'?manager():collection()
 toolbar();$('room').textContent=state.group
-$('ptools').innerHTML=btn('reverse','Reverse palette','reverse()')+btn('mix','Shuffle palette','shuffle()')+btn('plus','Add color stop','addStop()',state.colors.length>=7)
+$('ptools').innerHTML=btn('reverse','Reverse palette','reverse()')+btn('mix','Choose a random still palette','shuffle()')+btn('plus','Add color stop','addStop()',state.colors.length>=7)
 $('add').innerHTML=icon('plus')+'Add';$('add').onclick=imports
 $('arrange').innerHTML=icon('order')+(state.byOrder?' List order':' '+fields[state.field||'x']);$('arrange').onclick=arrange
 $('all').onclick=allPalettes
-$('brightness').innerHTML=icon('sun')+'Brightness'+range('level',state.level)+'<output id="percent">'+state.level+'%</output>'
+$('brightness').innerHTML=icon('sun')+'<label for="level">Scene brightness</label>'+range('level',state.level)+'<output id="percent">'+state.level+'%</output>'
 bind('level',v=>{state.level=v;$('percent').textContent=v+'%'})
 layoutTools()
 paint();bar();motionUI()
@@ -94,7 +94,7 @@ function go(p){if(large)expand();page=p;render();window.scrollTo(0,0)}
 function bar(){
 $('paletteName').textContent=currentTitle()
 let e=$('bar');e.style.background='linear-gradient(to right,'+state.colors.map(s=>s.c+' '+s.x*100+'%').join(',')+')'
-if(!drag)e.innerHTML=state.colors.map((s,i)=>'<button class="stop" aria-label="Edit color '+(i+1)+'" style="--c:'+s.c+';left:'+s.x*100+'%" onpointerdown="start(event,'+i+')" onclick="if(event.detail===0)editStop('+i+')"></button>').join('')
+if(!drag)e.innerHTML=state.colors.map((s,i)=>'<button class="stop" aria-label="Edit color '+(i+1)+' of '+state.colors.length+' at '+Math.round(s.x*100)+'%" style="--c:'+s.c+';left:'+s.x*100+'%" onpointerdown="start(event,'+i+')" onclick="if(event.detail===0)editStop('+i+')"></button>').join('')
 }
 function start(e,i){if(drag||e.button!==0)return;e.preventDefault();let b=e.currentTarget;b.setPointerCapture(e.pointerId);drag={i,old:snapshot(),x:e.clientX,moved:false}
 b.onpointermove=ev=>{if(!drag||Math.abs(ev.clientX-drag.x)<4&&!drag.moved)return
@@ -109,7 +109,7 @@ function picker(c){return '<input aria-label="Choose a color" type="color" id="c
 function connectPicker(fn){$('color').oninput=()=>{$('hex').value=$('color').value;fn($('color').value)};$('hex').oninput=()=>{let c=$('hex').value.replace(/^#/,'');if(/^[0-9a-f]{6}$/i.test(c)){$('color').value='#'+c;fn('#'+c)}}}
 function swatch(b){$('color').value=b.dataset.color;$('color').oninput()}
 function editStop(i,add){let s=add||state.colors[i]
-modal(add?'Add color':'Edit color',picker(s.c)+'<div class="actions">'+(!add&&state.colors.length>2?'<button class="secondary" id="remove">Remove</button>':'')+'<button class="primary" id="done">Apply color</button></div>')
+modal(add?'Add color':'Color '+(i+1)+' of '+state.colors.length,'<p>This color sits at '+Math.round(s.x*100)+'% of the scene gradient.</p>'+picker(s.c)+'<div class="actions">'+(!add&&state.colors.length>2?'<button class="secondary" id="remove">Remove</button>':'')+'<button class="primary" id="done">Apply color</button></div>')
 connectPicker(()=>{});$('done').onclick=()=>{if(!/^#?[a-f\d]{6}$/i.test($('hex').value)){return $('hex').focus()}let c=$('color').value;closeModal();change(()=>{state.pal=-1;if(add)state.colors.splice(i,0,{x:s.x,c});else s.c=c})}
 if($('remove'))$('remove').onclick=()=>{closeModal();change(()=>{state.colors.splice(i,1);state.pal=-1})}}
 function landscape(canvas,colors,n){

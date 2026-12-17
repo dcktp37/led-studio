@@ -1,3 +1,9 @@
+## 0.1.0-alpha.9
+
+- Keep the selected light name and output summary readable on phones. Let editing buttons and direction controls wrap below them.
+- Explain how the color dots shape the shared gradient. Show each color’s position when editing and label scene brightness separately.
+- Clarify the preview visibility and pattern repetition controls.
+
 ## 0.1.0-alpha.8
 
 - Discover Home Assistant and Govee LAN lights together. Choose a light once. Exact device matches use LAN automatically, including previously placed fixtures.

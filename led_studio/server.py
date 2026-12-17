@@ -20,7 +20,7 @@ if __package__:
 else:
     import govee
 
-VERSION = "0.1.0-alpha.8"
+VERSION = "0.1.0-alpha.9"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")

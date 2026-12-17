@@ -2,7 +2,7 @@
 
 A touch-friendly Home Assistant app for arranging lights on a shared canvas. Select **Add lights** to choose discovered lights, then place them on a blank grid or room photo. Drag fixtures into position, design a palette, preview motion and run an animated scene on selected local or Home Assistant lights after you close the editor.
 
-**0.1.0-alpha.8** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
+**0.1.0-alpha.9** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
 
 [![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdcktp37%2Fled-studio)
 

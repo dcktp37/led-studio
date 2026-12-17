@@ -1,5 +1,5 @@
 #viewport{background:#19191f;border:1px solid #303038;border-radius:20px;overflow:hidden;display:flex;flex-direction:column}
-#viewport.expanded{border:0;border-radius:0;display:flex;padding:max(10px,env(safe-area-inset-top)) 2% max(12px,env(safe-area-inset-bottom));background:#101015}
+#viewport.expanded{align-items:stretch;border:0;border-radius:0;display:flex;padding:max(10px,env(safe-area-inset-top)) 2% max(12px,env(safe-area-inset-bottom));background:#101015}
 .headtools{padding:6px 13px;gap:3px;flex-wrap:wrap}.headtools .tools{gap:3px}.headtools button{font-size:14px;font-weight:500;color:#d7d7e0;border-radius:10px;padding:0 10px}.headtools button:hover,#inspector button:hover,#tray button:hover{background:#34343e}.headtools .icon{width:36px;padding:0}.headtools svg,#inspector svg,#tray svg{width:18px;height:18px}#background{color:var(--vio)}#clear{color:#b3b2c1}
 #stage{background:#101015;position:relative;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;aspect-ratio:2.27;min-height:260px;border-block:1px solid var(--line);touch-action:none}
 .expanded #stage{flex:1;min-height:0;aspect-ratio:auto}
@@ -38,7 +38,7 @@ input[type=number]{width:100%;background:#272730;padding:11px;color:white;border
 #profile .error{color:#ffb5b5;font-size:14px}
 #profile input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
 #profile .mapView text{font-size:12px;fill:#f2ebff}
-@media(max-width:650px){#inspector{flex-wrap:wrap}#inspector .mini{flex-wrap:wrap}#inspector .mini button{font-size:13px}#inspector>div:first-child{max-width:100%}#deviceCards{gap:12px}#profile .actions{gap:8px}.title .primary{padding:0 12px}}
+@media(max-width:650px){#deviceCards{gap:12px}#profile .actions{gap:8px}.title .primary{padding:0 12px}}
 .shapeHeading{margin:16px 0 8px;font-size:14px;gap:8px}
 .shapeHeading small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #shapeGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
@@ -50,8 +50,19 @@ input[type=number]{width:100%;background:#272730;padding:11px;color:white;border
 #outputFields{border-top:1px solid #43434f;margin:12px 0}
 #zoneRows select,#sampleBox input{margin-top:5px}
 #profile input:disabled{opacity:.7}
-#inspector{flex-wrap:wrap}
-#inspector .mini{flex-wrap:wrap}
+#inspector{flex-wrap:wrap;min-width:0}
+#inspector .fixtureLabel{flex:1 1 13rem;min-width:0;overflow-wrap:anywhere}
+#inspector .mini,#inspector .sampling{flex-wrap:wrap;max-width:100%;min-width:0}
+#inspector .mini button,#inspector .sampling button{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+@media(max-width:650px){
+  #inspector .fixtureLabel{flex-basis:100%;display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;padding:2px}
+  #inspector .fixtureLabel b{font-size:15px}
+  #inspector .fixtureLabel small{font-size:12px}
+  #inspector .mini,#inspector .sampling{width:100%;gap:5px}
+  #inspector .mini button:not(.icon){flex:1 0 auto;padding:0 6px}
+  #inspector .mini button.icon{width:40px}
+  #inspector .sampling button{flex:1 1 auto}
+}
 #inspector .mini button{min-height:40px}
 #inspector .mini .shapeAction{color:#251b38;background:#c3abff}
 #samples{width:100%;display:flex;align-items:center;gap:6px;overflow-x:auto;padding:2px 0 6px}
