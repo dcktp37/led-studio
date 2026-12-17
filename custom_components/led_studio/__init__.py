@@ -21,9 +21,19 @@ async def async_setup(hass, config):
     async def publish(call):
         await lookup(call).publish(call.data["cycle"])
 
+    async def forget(call):
+        await lookup(call).forget(call.data["name"])
+
+    async_register_admin_service(
+        hass, DOMAIN, "remove_effect", forget,
+        schema=vol.Schema({vol.Required("source"): str, vol.Required("name"): str}),
+    )
+
     async def frame(call):
         accepted = await lookup(call).room_frame(call.data["params"], call.context)
-        return {"accepted": accepted}
+        ctrl = lookup(call).controller
+        return {"accepted": accepted, "mode": ctrl.mode, "remaining": ctrl.remaining(),
+                "rule": ctrl.held_rule if not accepted and ctrl.mode == "Manual" else None}
 
     for name, handler, key, response in (
         ("publish_effect", publish, "cycle", SupportsResponse.NONE),

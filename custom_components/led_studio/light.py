@@ -1,14 +1,15 @@
 """Mirror a user-selected RGB light and publish Studio effects on its dashboard control."""
 import asyncio
+from collections import deque
 
 from homeassistant.components.light import ColorMode, LightEntity, LightEntityFeature
-from homeassistant.core import callback
+from homeassistant.core import callback, Context
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.storage import Store
 
 from . import COLORS, DOMAIN, MARKER
-from .cycle import Controller, FOLLOW, MANUAL, number, rgb, validate
+from .cycle import Controller, FOLLOW, MANUAL, RULES, number, rgb, validate
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -29,6 +30,7 @@ class DashboardLight(LightEntity):
         self.store = store
         self.effects = effects
         self.publishing = asyncio.Lock()
+        self.sent_contexts = deque(maxlen=64)
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
@@ -38,7 +40,23 @@ class DashboardLight(LightEntity):
         self.hass.data[DOMAIN][self.source] = self
         self.async_on_remove(async_track_state_change_event(
             self.hass, [self.source], self._refresh))
+        self.async_on_remove(self.hass.bus.async_listen("call_service", self._observe))
         self._refresh()
+
+    @callback
+    def _observe(self, event):
+        data = event.data
+        if data.get("domain") != "light" or event.context.id in self.sent_contexts:
+            return
+        action = data.get("service")
+        targets = data.get("service_data", {}).get("entity_id", [])
+        if isinstance(targets, str):
+            targets = [targets]
+        if action not in {"turn_on", "turn_off", "toggle"} or not targets or self.source not in targets:
+            return
+        if action == "toggle":
+            action = "turn_off" if self.is_on else "turn_on"
+        self.hass.async_create_task(self.controller.outside(action))
 
     async def async_will_remove_from_hass(self):
         self.hass.data[DOMAIN].pop(self.source, None)
@@ -72,6 +90,9 @@ class DashboardLight(LightEntity):
     async def _send(self, action, params, context):
         if not self.available:
             raise HomeAssistantError("Original light unavailable")
+        context = Context(parent_id=context.id if context else None,
+                          user_id=context.user_id if context else None)
+        self.sent_contexts.append(context.id)
         await self.hass.services.async_call(
             "light", action, {**params, "entity_id": self.source},
             blocking=True, context=context)
@@ -90,13 +111,30 @@ class DashboardLight(LightEntity):
             self._refresh()
 
     async def room_frame(self, params, context):
-        if (set(params) - {"rgb_color", "brightness_pct", "transition"}
+        params = dict(params)
+        rule = params.pop("rejoin", "manual")
+        scene = params.pop("scene", "draft")
+        if (not isinstance(rule, str) or rule not in RULES
+                or not isinstance(scene, str) or not 1 <= len(scene) <= 80
+                or set(params) - {"rgb_color", "brightness_pct", "transition"}
                 or not rgb(params.get("rgb_color"))
                 or not number(params.get("brightness_pct"), 1, 100)
                 or type(params.get("transition", 0)) not in (int, float)
                 or not 0 <= params.get("transition", 0) <= 5):
             raise ServiceValidationError("Invalid room frame")
-        return await self.controller.room(params, context)
+        return await self.controller.room(params, context, scene=scene, rule=rule)
+
+    async def forget(self, name):
+        async with self.publishing:
+            if name not in self.effects:
+                return
+            updated = dict(self.effects)
+            del updated[name]
+            await self.store.async_save(updated)
+            self.effects = updated
+            if self.controller.mode == name:
+                await self.controller.select(MANUAL, None)
+            self._refresh()
 
     async def async_turn_on(self, **kwargs):
         effect = kwargs.pop("effect", None)

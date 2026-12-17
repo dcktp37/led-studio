@@ -5,10 +5,9 @@ from pathlib import Path
 import tempfile
 import shutil
 
-from homeassistant import config_entries, loader
+from homeassistant import bootstrap, loader
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
-from homeassistant.helpers import device_registry, entity_registry, area_registry
 
 
 async def smoke(root):
@@ -16,12 +15,7 @@ async def smoke(root):
     hass = HomeAssistant(str(root))
     loader.async_setup(hass)
     hass.config.skip_pip = True
-    hass.config_entries = config_entries.ConfigEntries(hass, {})
-    await hass.config_entries.async_initialize()
-    await area_registry.async_load(hass)
-    await device_registry.async_load(hass)
-    await entity_registry.async_load(hass)
-    assert await async_setup_component(hass, "homeassistant", {})
+    assert await bootstrap.async_from_config_dict({"light": {}}, hass)
     assert await async_setup_component(hass, "light", {})
     source = "light.test_color"
     hass.states.async_set(source, "on", {"friendly_name":"Shower", "supported_color_modes":["rgb", "color_temp"],

@@ -8,6 +8,7 @@ _LOG = logging.getLogger(__name__)
 FOLLOW = "Follow room"
 MANUAL = "Manual"
 PREFIX = "Studio · "
+RULES = {"manual", "power", "next", "always", "15", "30", "60"}
 
 
 def number(value, low, high):
@@ -23,7 +24,7 @@ def validate(cycle):
         raise ValueError("Invalid effect")
     name = cycle["name"]
     frames = cycle["frames"]
-    if not (isinstance(name, str) and name.isprintable() and 1 <= len(name.strip()) <= 48
+    if not (isinstance(name, str) and name.isprintable() and 1 <= len(name.strip()) <= 52
             and number(cycle["period_ms"], 2800, 85000)
             and number(cycle["level"], 1, 100)
             and type(cycle["interval_ms"]) is int
@@ -43,6 +44,35 @@ class Controller:
         self.cancel = None
         self.generation = 0
         self.closed = False
+        self.scene = None
+        self.rule = "manual"
+        self.held_scene = None
+        self.hold_start = None
+        self.held_rule = "manual"
+        self.powered_off = False
+
+    def _hold(self, action, explicit=False):
+        # A deliberate release (e.g. TV sync) stays independent until Follow room.
+        cycled = self.powered_off and action == "turn_on"
+        self.powered_off = action == "turn_off"
+        self._stop(MANUAL)
+        self.held_scene = self.scene
+        self.held_rule = "manual" if explicit else self.rule
+        self.hold_start = self.clock()
+        if cycled and self.held_rule == "power":
+            self.mode = FOLLOW
+
+    async def outside(self, action):
+        """Yield to an exact source light command observed on the HA bus."""
+        async with self.lock:
+            if not self.closed:
+                self._hold(action)
+                self.changed()
+
+    def remaining(self):
+        if self.mode == MANUAL and self.held_rule.isdecimal() and not self.powered_off:
+            return max(0, math.ceil(int(self.held_rule) * 60 - (self.clock() - self.hold_start)))
+        return None
 
     def _stop(self, mode):
         self.generation += 1
@@ -68,7 +98,11 @@ class Controller:
                 elif manual is not None:
                     action, params = manual
                     await self.send(action, params, context)
-                self.mode = mode
+                if mode == MANUAL:
+                    self._hold(manual[0] if manual else None, explicit=manual is None)
+                else:
+                    self.mode = mode
+                    self.powered_off = False
             finally:
                 self.changed()
 
@@ -96,9 +130,17 @@ class Controller:
         delay = interval * (math.floor(elapsed / interval) + 1) - elapsed
         self.cancel = self.schedule(delay, tick)
 
-    async def room(self, params, context):
+    async def room(self, params, context, *, scene="draft", rule="manual"):
         async with self.lock:
-            if self.closed or self.mode != FOLLOW:
+            if self.closed:
+                return False
+            self.scene, self.rule = scene, rule
+            if self.mode == MANUAL and not self.powered_off:
+                if (self.remaining() == 0 or self.held_rule == "always" or
+                        (self.held_rule == "next" and self.held_scene != scene)):
+                    self.mode = FOLLOW
+                    self.changed()
+            if self.mode != FOLLOW:
                 return False
             await self.send("turn_on", params, context)
             return True

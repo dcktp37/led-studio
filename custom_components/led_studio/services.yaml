@@ -24,3 +24,17 @@ room_frame:
       required: true
       selector:
         object:
+remove_effect:
+  name: Remove a dashboard effect
+  description: Remove a Studio effect from one original light by its displayed name.
+  fields:
+    source:
+      required: true
+      selector:
+        entity:
+          domain: light
+    name:
+      required: true
+      example: "Studio · Rainbow"
+      selector:
+        text:
