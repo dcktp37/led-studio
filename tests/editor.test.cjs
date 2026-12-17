@@ -322,6 +322,27 @@ function editor(){
   assert.equal(app.run("state.lights.at(-1).zones"),10)
   assert.equal(app.run("profiles[id].manualShape=true;profiles[id].zones=7;reconcileFixtures();profiles[id].zones"),7)
   assert.equal(calls.length,2)
+  // An old manual assignment must never make two scanned wall lights
+  // open the same saved profile, even if HA later supplies a different ID.
+  workspace={rev:0,data:{},preview:true}
+  app=editor()
+  await app.start()
+  app.run(`
+    addDiscovered(0)
+    const id=state.lights[0].id
+    profiles[id].lan='govee.b'
+    profiles[id].manualRoute=true
+    directory[0].lanKey='govee.a'
+    lanLights=['a','b'].map(n=>({entity:'govee.'+n,name:n,model:'H7075',mode:'rgb',available:true}))
+    reconcileFixtures()
+  `)
+  assert.equal(app.run("scanEntry(lanLights[0],fixtureList()).saved"),undefined)
+  assert.equal(app.run("scanEntry(lanLights[1],fixtureList()).saved===id"),true)
+  app.run("scanAction(0,true)")
+  assert.equal(app.run("routed(selected)"),'govee.a')
+  assert.equal(app.run("routed(id)"),'govee.b')
+  assert.equal(app.run("state.lights.length"),2)
+  assert.equal(calls.length,2)
   console.log('Passed LAN list, strip recognition, alias review and duplicate protection')
   console.log('Passed automatic discovery, geometry, routing and two identical fixtures')
   console.log('Passed zone sampling, movement, rotation, TV reversal, per-zone frames and playback')

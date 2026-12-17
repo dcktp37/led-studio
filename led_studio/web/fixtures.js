@@ -68,10 +68,17 @@ function fixtureList(){
   const linked=new Set(Object.values(bindings)),claimed=new Set()
   const assigned=new Map(Object.entries(bindings).map(([id,key])=>[key,routed(id)]))
   const devices=[]
+  // A saved LAN assignment can differ from an identity later reported
+  // by HA. Reserve that profile for its actual destination. The other
+  // controller must remain independently selectable in both pickers.
+  const choices=directory.map(d=>{
+    const dest=assigned.get(d.entity)
+    return localKey(dest)&&d.lanKey&&dest!==d.lanKey?{...d,lanKey:dest}:d
+  })
   // If several integrations share an exact controller key, prefer the saved
   // binding, then an available entry, even if the other name sorts first.
   const preferred=new Map()
-  for(const d of directory){
+  for(const d of choices){
     if(!d.lanKey)continue
     const prev=preferred.get(d.lanKey)
     if(!prev||linked.has(d.entity)||(!linked.has(prev.entity)&&!prev.available&&d.available)){
@@ -82,7 +89,7 @@ function fixtureList(){
     const dest=routed(key)
     if(localKey(dest))claimed.add(dest)
   }
-  for(const d of directory){
+  for(const d of choices){
     if(d.segmentOf&&!linked.has(d.entity)&&actualSegments(lookup(d.segmentOf)))continue
     if(d.lanKey&&(preferred.get(d.lanKey)!==d||claimed.has(d.lanKey))&&!linked.has(d.entity))continue
     if(d.lanKey)claimed.add(d.lanKey)
