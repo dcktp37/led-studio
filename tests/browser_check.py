@@ -167,6 +167,21 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     assert len(ha.calls[0][1]["cycle"]["frames"])==256
     assert not http.studio.playback_status()["active"]
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.click("#modal .icon")
+    page.click("#toolbar .primary")
+    assert page.input_value("#scope") == "scene"
+    page.fill("#name", "Shower automatic")
+    page.click(".dashboardSettings summary")
+    page.select_option("#sceneRule","30")
+    page.click("#saveForm .primary")
+    page.wait_for_selector("#toast:has-text('1 dashboard effect')")
+    assert len(ha.calls)==2 and ha.calls[-1][1]["cycle"]["name"]=="Shower automatic"
+    assert page.evaluate("roomRule(state.lights[0])")=="30"
+    page.click("#toolbar .primary")
+    page.select_option("#scope","none")
+    page.click("#saveForm .primary")
+    page.wait_for_selector("#toast:has-text('app storage')")
+    assert len(ha.calls)==2
     ha.calls.clear()
     ha.states.pop()
     page.close()

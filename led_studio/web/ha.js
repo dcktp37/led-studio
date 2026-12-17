@@ -245,16 +245,27 @@ function renderPlayback(){
       'Playing · '+(total-failed-held)+' of '+total+' lights · '+time+(held?' · '+held+' independent':'')+(failed?' · '+failed+' failed':'')
   }
   const box=elem('playStats')
-  if(box)box.textContent=playbackSummary()
+  if(box){
+    box.textContent=playbackSummary()
+    const buttons=elem('resumeLights')
+    buttons.innerHTML=running.tracks.map((t,i)=>t.state==='overridden'?
+      '<button class="secondary full" data-track="'+i+'">Resume '+esc(lookup(t.entity)?.name||t.entity)+'</button>':'').join('')
+    buttons.querySelectorAll('button').forEach(b=>b.onclick=async()=>{
+      b.disabled=true
+      const track=running.tracks[+b.dataset.track]
+      if(await checkPlayback({action:'resume',entity:track.entity}))toast('Following the next room frame')
+    })
+  }
 }
 function playbackSummary(){
   if(!running.tracks.length)return 'No playback yet.'
   return (running.active?'Current run':'Last run')+' · '+running.elapsed+'s\n'+running.tracks.map(t=>
-    routeName(t.entity)+' · '+t.route+' · '+t.state+'\n'+t.accepted+(localKey(t.entity)?' sent':' accepted')+' · '+t.failed+' errors · '+t.skipped+' skipped · '+t.unchanged+' unchanged\n'+
+    routeName(t.entity)+' · '+t.route+' · '+t.state+
+    (t.state==='overridden'?' · '+(t.mode||'Manual')+(t.remaining!=null?' · '+t.remaining+'s left':t.rule?' · '+rejoinLabels[t.rule]:''):'')+'\n'+t.accepted+(localKey(t.entity)?' sent':' accepted')+' · '+t.failed+' errors · '+t.skipped+' skipped · '+t.unchanged+' unchanged\n'+
     t.hz+' updates/s · '+(t.latency_ms===null?'Waiting':t.latency_ms+(localKey(t.entity)?' ms last send':' ms last response'))).join('\n\n')
 }
 function showPlayback(){
-  modal('Playback details','<p>Rates count Home Assistant acceptances or local sends. Govee UDP delivery is unconfirmed. Stop ends updates and requests release of DreamView.</p><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="danger" onclick="closeModal();stopPlayback()">Stop playback</button></div>')
+  modal('Playback details','<p>Rates count Home Assistant acceptances or local sends. Govee UDP delivery is unconfirmed. Stop ends updates and requests release of DreamView.</p><div id="resumeLights"></div><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="danger" onclick="closeModal();stopPlayback()">Stop playback</button></div>')
   renderPlayback()
 }
 function scheduleStatus(){
@@ -286,6 +297,7 @@ function sampleCycle(selections,duration){
   const m=state.motion,phase=m.phase
   const targets=selections.map(({entity,interval_ms,i})=>({
     entity,interval_ms,level:Math.round(output(i).v),frames:[],
+    ...(lookup(entity)?.dashboard?{dashboard:lookup(entity).dashboard,rejoin:roomRule(state.lights[i])}:{}),
     ...(localKey(entity)&&interval_ms<500?{dreamview:true,zones:state.lights[i].zones}:{})
   }))
   try{
@@ -302,7 +314,7 @@ function sampleCycle(selections,duration){
       })
     }
   }finally{m.phase=phase}
-  return {action:'start',targets,duration,period_ms:Math.round(8500/m.speed)}
+  return {action:'start',scene:state.sceneKey||'draft',targets,duration,period_ms:Math.round(8500/m.speed)}
 }
 function playbackDialog(){
   if(!workspace||busy||starting||lanScanning)return
@@ -407,7 +419,7 @@ async function startStudio(){
   try{
     workspace=await api('workspace')
     bindings=JSON.parse(workspace.data.bindings||'{}')
-    for(let name of ['studio','layout','devices','effects','spatial','fixtures','wled']){
+    for(let name of ['studio','layout','devices','effects','spatial','fixtures','dashboard','wled']){
       await new Promise((resolve,reject)=>{
         let script=document.createElement('script')
         script.onload=resolve;script.onerror=()=>reject(Error('Could not load '+name))

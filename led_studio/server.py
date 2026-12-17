@@ -27,7 +27,7 @@ LOG = logging.getLogger("ledstudio")
 EVENTS = deque(maxlen=300)
 LOG_LOCK = threading.Lock()
 ENTITY = re.compile(r"light\.[a-z0-9_]+")
-KEYS = {"ledExtras", "ledDraft2", "ledScenesV1", "ledPathsV1", "deviceProfilesV1", "bindings"}
+KEYS = {"ledExtras", "ledDraft2", "ledScenesV1", "ledPathsV1", "deviceProfilesV1", "bindings", "automationV1"}
 RGB = {"hs", "xy", "rgb", "rgbw", "rgbww"}
 
 
@@ -281,6 +281,8 @@ def compile_tracks(body, devices):
 class Playback:
     def __init__(self, ha, period, duration, tracks, *, devices=None):
         self.managed = {key for key in tracks if (devices or {}).get(key, {}).get("dashboard")}
+        self.dashboard = {k: devices[k]["dashboard"] for k in self.managed}
+        self.policy = {k: devices[k].get("policy", {}) for k in self.managed}
         self.outputs = {k: govee.Output(devices[k]) for k in tracks if local_key(k)}
         self.ha = ha
         self.period = period
@@ -344,12 +346,17 @@ class Playback:
                         # Keep the room clock running during a dashboard override.
                         # The companion serializes this check with manual commands.
                         reply = self.ha("services/led_studio/room_frame?return_response", {
-                            "source": key, "params": {k: v for k, v in params.items() if k != "entity_id"}})
+                            "source": key, "params": {**self.policy[key], **{k: v for k, v in params.items() if k != "entity_id"}}})
                         accepted = (reply or {}).get("service_response", {}).get("accepted")
                         if type(accepted) is not bool:
                             raise Problem(502, "Missing dashboard acknowledgement")
                         with self.lock:
-                            row["state"] = "playing" if accepted else "overridden"
+                            state = "playing" if accepted else "overridden"
+                            info = reply["service_response"]
+                            if row["state"] != state:
+                                event(logging.INFO, "room_handoff", entity=key, state=state)
+                            row.update(state=state, mode=info.get("mode"), rule=info.get("rule"),
+                                       remaining=info.get("remaining"))
                         if not accepted:
                             failures = 0
                             due = max(due, time.monotonic() + .1)
@@ -542,8 +549,20 @@ class Studio:
                 if self.player:
                     self.player.cancel.set()
                 return self.playback_status()
+        if action == "resume":
+            key = body.get("entity")
+            with self.applying:
+                player = self.player
+                if (self.preview or not player or not isinstance(key, str)
+                        or key not in player.dashboard or player.cancel.is_set()
+                        or not any(row["entity"] == key and row["state"] == "overridden"
+                                   for row in player.status()["tracks"])):
+                    raise Problem(409, "Choose an independent dashboard light in the current run")
+                self.ha("services/light/turn_on", {"entity_id": player.dashboard[key], "effect": "Follow room"})
+                event(logging.INFO, "resume_requested", entity=key)
+                return player.status()
         if action != "start":
-            raise Problem(400, "Expected start or stop")
+            raise Problem(400, "Expected start, resume or stop")
         if self.preview:
             raise Problem(403, "Preview only is enabled in app configuration")
         if not self.applying.acquire(False):
@@ -551,7 +570,20 @@ class Studio:
         try:
             self.require_idle()
             devices = self.targets_for(body.get("targets"))
-            self.player = Playback(self.ha, *compile_tracks(body, devices), devices=devices)
+            compiled = compile_tracks(body, devices)
+            scene = body.get("scene", "draft")
+            if not isinstance(scene, str) or not 1 <= len(scene) <= 80:
+                raise Problem(400, "Invalid scene identifier")
+            for target in body["targets"]:
+                device = devices[target["entity"]]
+                rule = target.get("rejoin", "manual")
+                if rule not in ("manual", "power", "next", "always", "15", "30", "60"):
+                    raise Problem(400, "Unknown rejoin rule")
+                if target.get("dashboard") and device.get("dashboard") != target["dashboard"]:
+                    raise Problem(409, "Dashboard light changed. Refresh discovery first.")
+                if device.get("dashboard"):
+                    device["policy"] = {"scene": scene, "rejoin": rule}
+            self.player = Playback(self.ha, *compiled, devices=devices)
             self.player.start()
             return self.playback_status()
         finally:
@@ -561,8 +593,8 @@ class Studio:
         if self.preview:
             raise Problem(403, "Preview only is enabled in app configuration")
         name = body.get("name")
-        if not isinstance(name, str) or not name.isprintable() or not 1 <= len(name.strip()) <= 48:
-            raise Problem(400, "Enter an effect name of 1 to 48 characters")
+        if not isinstance(name, str) or not name.isprintable() or not 1 <= len(name.strip()) <= 52:
+            raise Problem(400, "Enter an effect name of 1 to 52 characters")
         target = body.get("target")
         key = target.get("entity") if isinstance(target, dict) else None
         if not isinstance(key, str) or not ENTITY.fullmatch(key):
@@ -570,6 +602,10 @@ class Studio:
         source = next((d for d in self.lights() if d["entity"] == key), None)
         if not source or source["mode"] != "rgb" or not source.get("dashboard"):
             raise Problem(409, "Set up a dashboard light in the LED Studio integration first")
+        if body.get("remove") is True:
+            self.ha("services/led_studio/remove_effect", {"source": key, "name": "Studio · " + name.strip()})
+            event(logging.INFO, "effect_removed", entity=key)
+            return {"removed": True}
         period = body.get("period_ms")
         compile_tracks({"period_ms": period, "duration": 0, "targets": [target]}, {key: source})
         cycle = {field: target[field] for field in ("interval_ms", "level", "frames")}

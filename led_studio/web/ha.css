@@ -61,3 +61,8 @@
 #dashboardEffects{border-block:1px solid var(--line);padding:12px 0;margin:16px 0;overflow-wrap:anywhere}
 #dashboardEffects summary{color:var(--vio);cursor:pointer;font-weight:600;line-height:2}
 #dashboardEffects input,#publishEffect{width:100%;margin-top:10px}
+.dashboardSettings small{display:block;white-space:normal;line-height:1.45;margin:6px 0;overflow-wrap:anywhere}
+.dashboardSettings summary{cursor:pointer;color:var(--vio);font-weight:600;padding:14px 0}
+.dashboardSettings select{width:100%;max-width:100%}
+#destinations{max-height:32vh;overflow:auto;overscroll-behavior:contain}
+#resumeLights button{margin-bottom:8px;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:44px}

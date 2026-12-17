@@ -140,7 +140,8 @@ modal(fresh?'Virtual device':'Configure device',`<form id="profile">
 <label for="nickname" class="field">Device name</label><input type="text" id="nickname" value="${esc(p.name)}" required maxlength="48" placeholder="TV backlight">
 <div class="mapView" id="deviceMap"></div>
 ${recognized?'<p id="autoNote">'+(localKey(active)?'Direct LAN. Apply frame sends one color. Use Animate zones for experimental DreamView.':p.zoneLinks?'Each zone is linked to a separate light.':'One color output. The preview blends the samples across this fixture.')+'</p>':''}
-<details id="advanced" ${recognized?'':'open'}><summary>Advanced settings</summary>
+${home?.dashboard?ruleSelect('deviceRule','Rejoin room after manual control',p.rejoin,'Inherit scene or global default'):''}
+<details id="advanced"  ${recognized?'':'open'}><summary>Advanced settings</summary>
 <small>${esc(routeName(routed(id))||'Virtual')} · Shared across scenes</small>
 <label for="source" class="field">Control path</label><select id="source">${opts(choices,active)}</select>
 <small id="routeHint"></small>
@@ -221,6 +222,8 @@ if(localKey(source)){
   if(!localOnly)a.lan=source
 }
 if(bindings[id]){
+  if(home?.dashboard&&$('deviceRule').value)a.rejoin=$('deviceRule').value
+  else if(!home?.dashboard&&p.rejoin)a.rejoin=p.rejoin
   const sku=modelCode(lookup(source))||modelCode(home)||p.sku
   if(sku)a.sku=sku
   if(p.manualShape||a.kind!==p.kind||a.zones!==p.zones||a.leds!==p.leds)a.manualShape=true

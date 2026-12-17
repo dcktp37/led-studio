@@ -90,6 +90,34 @@ class HandoffTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.pending)
         self.assertEqual(len(self.sent), 1)
 
+    async def test_timer_resets_on_second_manual_change(self):
+        ctrl = self.player
+        await ctrl.room({}, None, rule="15")
+        await ctrl.outside("turn_on")
+        self.now = 899
+        self.assertEqual(ctrl.remaining(), 1)
+        self.assertFalse(await ctrl.room({}, None, rule="15"))
+        await ctrl.outside("turn_on")
+        self.now = 900
+        self.assertFalse(await ctrl.room({}, None))
+        self.now = 1800
+        self.assertTrue(await ctrl.room({}, None))
+
+    async def test_power_and_scene_rejoin_rules(self):
+        ctrl = self.player
+        await ctrl.room({}, None, rule="power")
+        await ctrl.outside("turn_off")
+        self.assertFalse(await ctrl.room({}, None, rule="power"))
+        await ctrl.outside("turn_on")
+        self.assertTrue(await ctrl.room({}, None, scene="one", rule="next"))
+        await ctrl.outside("turn_on")
+        self.assertFalse(await ctrl.room({}, None, scene="one", rule="next"))
+        self.assertTrue(await ctrl.room({}, None, scene="two", rule="always"))
+        await ctrl.outside("turn_off")
+        self.assertFalse(await ctrl.room({}, None, scene="three", rule="always"))
+        await ctrl.select(cycle.MANUAL, None)
+        self.assertFalse(await ctrl.room({}, None, rule="always"))
+
     async def test_bad_publication(self):
         for bad in ({"name": ""}, {"interval_ms": 50}, {"frames": [[1000, 0, 0]] * 256},
                     {"level": True}, {"period_ms": 0}, {"entity_id": "light.other"}):

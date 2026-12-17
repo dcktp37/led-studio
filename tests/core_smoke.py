@@ -7,6 +7,7 @@ import shutil
 
 from homeassistant import bootstrap, loader
 from homeassistant.core import HomeAssistant
+from homeassistant.components.light import LightEntity, ColorMode
 from homeassistant.setup import async_setup_component
 
 
@@ -18,23 +19,45 @@ async def smoke(root):
     assert await bootstrap.async_from_config_dict({"light": {}}, hass)
     assert await async_setup_component(hass, "light", {})
     source = "light.test_color"
-    hass.states.async_set(source, "on", {"friendly_name":"Shower", "supported_color_modes":["rgb", "color_temp"],
-        "color_mode":"rgb","rgb_color":[14,56,70],"brightness":150,"min_color_temp_kelvin":2200,
-        "max_color_temp_kelvin":6000})
+    calls = []
+
+    class TestBulb(LightEntity):
+        _attr_name = "Test Color"
+        _attr_should_poll = False
+        _attr_supported_color_modes = {ColorMode.RGB, ColorMode.COLOR_TEMP}
+        _attr_color_mode = ColorMode.RGB
+        _attr_is_on = True
+        _attr_brightness = 150
+        _attr_rgb_color = (14, 56, 70)
+        _attr_min_color_temp_kelvin = 2200
+        _attr_max_color_temp_kelvin = 6000
+
+        async def async_turn_on(self, **params):
+            calls.append(("turn_on", params))
+            self._attr_is_on = True
+            if "color_temp_kelvin" in params:
+                self._attr_color_mode = ColorMode.COLOR_TEMP
+                self._attr_color_temp_kelvin = params["color_temp_kelvin"]
+            if "rgb_color" in params:
+                self._attr_color_mode = ColorMode.RGB
+                self._attr_rgb_color = params["rgb_color"]
+            self.async_write_ha_state()
+
+        async def async_turn_off(self, **params):
+            self._attr_is_on = False
+            self.async_write_ha_state()
+            calls.append(("turn_off", params))
+
+    bulb = TestBulb()
+    await hass.data["light"].async_add_entities([bulb])
+    assert bulb.entity_id == source
     result = await hass.config_entries.flow.async_init(
         "led_studio", context={"source":"user"}, data={"source":source})
     assert result["type"] == "create_entry", result
     await hass.async_block_till_done()
     entity, = [state.entity_id for state in hass.states.async_all("light")
                if state.attributes.get("led_studio_source") == source]
-    calls = []
-
-    # Only replace the physical service after loading the actual integration.
     from custom_components.led_studio import DOMAIN
-    dashboard = hass.data[DOMAIN][source]
-    async def fake_send(action, params, context):
-        calls.append((action, params))
-    dashboard.controller.send = fake_send
     cycle = {"name":"Rainbow","interval_ms":1000,"period_ms":8000,
              "frames":[[i,0,30] for i in range(256)],"level":70}
     await hass.services.async_call(DOMAIN, "publish_effect",
@@ -48,13 +71,21 @@ async def smoke(root):
             {"source":source,"params":{"rgb_color":[7,8,9],"brightness_pct":30}},
             blocking=True,return_response=True)
     await use(effect="Studio · Rainbow")
-    assert calls[-1][1]["rgb_color"] == [0,0,30]
+    assert list(calls[-1][1]["rgb_color"]) == [0,0,30]
+    await hass.async_block_till_done()
+    assert hass.states.get(entity).attributes["effect"] == "Studio · Rainbow"
     await use(color_temp_kelvin=2700)
     assert calls[-1][1]["color_temp_kelvin"] == 2700
     assert not (await room())["accepted"]
     await use(effect="Follow room")
     assert (await room())["accepted"]
-    assert calls[-1][1]["rgb_color"] == [7,8,9]
+    assert list(calls[-1][1]["rgb_color"]) == [7,8,9]
+    await hass.async_block_till_done()
+    assert (await room())["accepted"]
+    await hass.services.async_call("light","turn_off", {"entity_id":source}, blocking=True)
+    await hass.async_block_till_done()
+    assert not (await room())["accepted"]
+    assert not bulb.is_on
     await hass.config_entries.async_reload(result["result"].entry_id)
     await hass.async_block_till_done()
     assert "Studio · Rainbow" in hass.states.get(entity).attributes["effect_list"]
