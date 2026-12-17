@@ -236,13 +236,20 @@ function renderPlayback(){
   elem('applyNow').disabled=busy||active||starting||lanScanning
   elem('playStatus').hidden=!active
   elem('stopStream').disabled=running.stopping
+  const tests=document.querySelectorAll('.lanTest')
+  for(const button of tests)button.disabled=active||busy||starting||lanScanning
+  const last=elem('lastRun')
+  last.hidden=active||!running.tracks.length||page!=='Studio'
+  if(!last.hidden)last.textContent='Last playback · '+deliveryCounts()+' · Details'
+  const stop=elem('stopDetails')
+  if(stop)stop.hidden=!active
   if(active){
     const failed=running.tracks.filter(t=>t.state==='failed').length
     const held=running.tracks.filter(t=>t.state==='overridden').length
     const total=running.tracks.length
     let time=running.duration?Math.max(0,running.duration-running.elapsed)+'s left':'Until stopped'
     elem('playing').textContent=running.stopping?'Finishing pending commands…':
-      'Playing · '+(total-failed-held)+' of '+total+' lights · '+time+(held?' · '+held+' independent':'')+(failed?' · '+failed+' failed':'')
+      'Playing · '+(total-failed-held)+' of '+total+' lights · '+time+(held?' · '+held+' independent':'')+(failed?' · '+failed+' failed':'')+' · '+deliveryCounts()
   }
   const box=elem('playStats')
   if(box){
@@ -261,15 +268,24 @@ function renderPlayback(){
     })
   }
 }
+function deliveryCounts(){
+  let ha=0,lan=0,errors=0
+  for(const t of running.tracks){
+    if(localKey(t.entity))lan+=t.accepted
+    else ha+=t.accepted
+    errors+=t.failed
+  }
+  return [ha&&ha+' accepted by HA',lan&&lan+' sent over LAN',errors&&errors+' errors'].filter(Boolean).join(' · ')||'No commands yet'
+}
 function playbackSummary(){
   if(!running.tracks.length)return 'No playback yet.'
   return (running.active?'Current run':'Last run')+' · '+running.elapsed+'s\n'+running.tracks.map(t=>
-    routeName(t.entity)+' · '+t.route+' · '+t.state+
+    routeName(t.entity)+' · '+t.route+' · '+t.state+(t.last_error?' · Last error · '+t.last_error:'')+
     (t.state==='overridden'?' · '+(t.mode||'Manual')+(t.remaining!=null?' · '+t.remaining+'s left':t.rule?' · '+rejoinLabels[t.rule]:''):'')+'\n'+t.accepted+(localKey(t.entity)?' sent':' accepted')+' · '+t.failed+' errors · '+t.skipped+' skipped · '+t.unchanged+' unchanged\n'+
     t.hz+' updates/s · '+(t.latency_ms===null?'Waiting':t.latency_ms+(localKey(t.entity)?' ms last send':' ms last response'))).join('\n\n')
 }
 function showPlayback(){
-  modal('Playback details','<p>Release lets one dashboard light run independently until you resume it. Status updates on its next frame. Rates count Home Assistant acceptances or local sends. Govee UDP delivery is unconfirmed. Stop ends updates and requests release of DreamView.</p><div id="resumeLights"></div><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="danger" onclick="closeModal();stopPlayback()">Stop playback</button></div>')
+  modal('Playback details','<p>Release lets one dashboard light run independently until you resume it. Status updates on its next frame. Rates count Home Assistant acceptances or local sends. Govee UDP delivery is unconfirmed. Stop ends updates and requests release of DreamView.</p><div id="resumeLights"></div><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="danger" id="stopDetails" onclick="closeModal();stopPlayback()">Stop playback</button></div>')
   renderPlayback()
 }
 function scheduleStatus(){
@@ -336,10 +352,15 @@ function playbackDialog(){
       d.mode!==data[l.id].mode?'Device capabilities changed':!Math.round(output(i).v)?'Off in scene':
       l.color||l.k?'Fixed color · choose Follow palette':''
     if(!reason)t.mode=d.mode
-    return '<label class="rateRow"><span>'+esc(label(l))+(t.zone==null?'':' · Zone '+(t.zone+1))+'<small>'+esc(localKey(entity)?setupSummary(l.id):routeName(entity))+'</small><small>'+
+    const path=localKey(entity)?setupSummary(l.id):'Home Assistant · '+entity
+    const possible=!localKey(entity)&&t.zone==null&&siblingController(d)
+    const indexLan=possible?lanLights.indexOf(possible):-1
+    const review=indexLan>=0&&scanEntry(possible,fixtureList()).review===l.id
+    return '<label class="rateRow"><span>'+esc(label(l))+(t.zone==null?'':' · Zone '+(t.zone+1))+'<small>'+esc(path)+'</small><small>'+
       (reason||((d.mode==='white'?'White':'Color')+(d.transition?' · Smooth transitions':'')+(d.dashboard?' · '+rejoinLabels[roomRule(l)]:'')))+'</small></span>'+
       (reason?'':'<select id="rate'+index+'" aria-label="Update interval for '+esc(entity)+'">'+
-        choices.map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select>')+'</label>'
+        choices.map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select>')+'</label>'+
+      (review?'<button type="button" class="secondary full reviewRoute" onclick="scanAction('+indexLan+')">Review possible LAN match · '+esc(possible.model)+'</button>':'')
   }).join('')
   const publishable=linked.filter(t=>t.mode==='rgb'&&t.zone==null&&lookup(t.entity)?.dashboard)
   const publishing=publishable.length?
@@ -386,7 +407,7 @@ function playbackDialog(){
     const payload=sampleCycle(selectedTracks(),+elem('runTime').value)
     if(latestError.startsWith('Playback'))reportError('')
     starting=true;closeModal();renderPlayback()
-    try{if(await checkPlayback(payload))toast('Playback started on Home Assistant')}
+    try{if(await checkPlayback(payload))toast(running.active?'Playback started. Check the command count above.':'Playback ended. Check Details.')}
     finally{starting=false;renderPlayback()}
   }
 }

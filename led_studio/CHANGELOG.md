@@ -3,6 +3,8 @@
 - Show a row for every Govee LAN scan result above the separate saved device list. Add lights directly from the scan or configure an existing device.
 - Recognize strips such as the H61E0 when Home Assistant supplies a full Govee ID without a model. Preserve manual shapes and output mappings.
 - Suggest a shape for a matching duplicate Home Assistant entry. Choose **Review** to verify the controller before switching that saved device to LAN.
+- With preview off, use **Test → Send blue** to check a single LAN controller at 35% brightness. The light stays on until changed.
+- Show the route before playback, live command counts and the last run’s errors. Home Assistant acceptance and LAN sends cannot confirm a physical change.
 - Update the LED Studio app only. The optional dashboard integration is unchanged.
 
 ## 0.2.0-alpha.1

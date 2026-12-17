@@ -69,3 +69,11 @@
 .dashboardSettings select{width:100%;max-width:100%}
 #destinations{max-height:32vh;overflow:auto;overscroll-behavior:contain}
 #resumeLights button{margin-bottom:8px;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:44px}
+
+.scanActions{display:grid;justify-items:end;flex:none}
+.scanActions .lanTest{color:#d4d1e2}
+#testStatus{overflow-wrap:anywhere}
+#playing,#lastRun,.reviewRoute{white-space:normal;overflow-wrap:anywhere;min-width:0;height:auto;line-height:1.4}
+#lastRun{width:100%;margin-top:8px;font-size:14px;min-height:44px}
+#stopStream{flex:none}
+#rateList .reviewRoute{margin-bottom:10px;padding:10px}

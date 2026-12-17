@@ -29,7 +29,7 @@ function exactModel(d){
 // its name AND entity stem match a single identified sibling. Never use
 // this hint for routing, including when several lights share a model.
 function siblingController(d){
-  if(!d||d.mode!=='rgb'||d.model?.trim()||d.lanCandidates||d.lanKey||d.segmentOf||d.segments||localKey(d.entity)||!d.name)return
+  if(!d||d.mode!=='rgb'||/\bH\d[A-Z0-9]{3,5}\b/i.test((d.model||'').replaceAll('_',' '))||d.lanCandidates||d.lanKey||d.segmentOf||d.segments||localKey(d.entity)||!d.name)return
   const stem=key=>key.replace(/_\d+$/,'')
   const siblings=directory.filter(h=>h!==d&&h.mode==='rgb'&&h.name===d.name&&stem(h.entity)===stem(d.entity))
   if(siblings.length!==1)return
@@ -47,6 +47,8 @@ function knownRoute(d){
   return localKey(d?.entity)?d.entity:d?.lanKey&&lookup(d.lanKey)?d.lanKey:null
 }
 function fixtureDescription(d){
+  const id=Object.keys(bindings).find(k=>bindings[k]===d.entity)
+  if(id!=null&&profiles[id])return setupSummary(id)
   const model=exactModel(d)
   const path=knownRoute(d)?'Govee LAN':actualSegments(d)?actualSegments(d).length+' linked zones':'Home Assistant'
   const hint=modelCode(siblingController(d))
@@ -64,6 +66,7 @@ function setupSummary(id){
 // a LAN address by the model, friendly name, scan order or four-digit suffix.
 function fixtureList(){
   const linked=new Set(Object.values(bindings)),claimed=new Set()
+  const assigned=new Map(Object.entries(bindings).map(([id,key])=>[key,routed(id)]))
   const devices=[]
   // If several integrations share an exact controller key, prefer the saved
   // binding, then an available entry, even if the other name sorts first.
@@ -83,7 +86,9 @@ function fixtureList(){
     if(d.segmentOf&&!linked.has(d.entity)&&actualSegments(lookup(d.segmentOf)))continue
     if(d.lanKey&&(preferred.get(d.lanKey)!==d||claimed.has(d.lanKey))&&!linked.has(d.entity))continue
     if(d.lanKey)claimed.add(d.lanKey)
-    devices.push(knownRoute(d)?{...d,available:true,on:lookup(d.lanKey).on}:d)
+    const source=assigned.get(d.entity)
+    const lan=source?localKey(source)&&lookup(source):lookup(knownRoute(d))
+    devices.push(lan?{...d,available:true,on:lan.on}:d)
   }
   for(const d of lanLights)if(!claimed.has(d.entity)||linked.has(d.entity))devices.push(d)
   return devices.sort((a,b)=>Number(!!knownRoute(b))-Number(!!knownRoute(a)))

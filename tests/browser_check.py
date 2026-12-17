@@ -247,6 +247,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.click("#stopStream")
     page.wait_for_selector("#playStatus",state="hidden")
     assert not http.studio.playback_status()["active"]
+    page.wait_for_selector("#lastRun:has-text('accepted by HA')")
     page.click("nav button:text('Scenes')")
     page.wait_for_selector("#other:has-text('Test scene')")
     from test_govee import KEY, LIGHT
@@ -305,6 +306,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     ha.states[0]['attributes']['friendly_name'] = ha.states[-2]['attributes']['friendly_name'] = 'Test strip'
     ha.models.append(['light.front', 'H7075', ''])
     http.studio = s.Studio(path/'scan',ha)
+    http.studio.preview = False
     with patch.object(s.govee, 'discover', return_value=scanned), patch.object(s.govee, 'transmit') as send:
         page.reload()
         page.wait_for_selector("#saved:has-text('6 color')")
@@ -313,6 +315,10 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
             page.locator('#rows label').filter(has=page.get_by_text('light.'+entity, exact=True)).locator('input').check()
         page.click('#addSelected')
         page.wait_for_function("!dirty && !saving")
+        page.click("#stream")
+        assert "Home Assistant · light.strip" in page.inner_text("#rateList")
+        assert "H61E0" in page.inner_text(".reviewRoute")
+        page.click("#modal .icon")
         page.click("nav button:text('Devices')")
         page.click("#scanLan")
         page.wait_for_selector(".discoveryBar:has-text('4 found')")
@@ -323,7 +329,16 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
             assert page.locator(".scanRow").evaluate_all("rows=>rows.every(r=>r.scrollWidth<=r.clientWidth+1)")
         strip_card=page.locator('#deviceCards article').filter(has_text="Test strip")
         assert '15 zones' in strip_card.inner_text()
-        page.locator(".scanRow").filter(has_text="H61E0").get_by_text("Review").click()
+        strip_row=page.locator(".scanRow").filter(has_text="H61E0")
+        strip_row.locator(".lanTest").click()
+        send.assert_not_called()
+        page.click("#testBlue")
+        page.wait_for_selector("#testStatus:has-text('Sent over LAN')")
+        assert send.call_count==3 and all(c.args[0]=="10.0.0.1" for c in send.call_args_list)
+        assert json.loads(send.call_args.args[1])["msg"]["data"]["color"] == dict(r=0,g=0,b=255)
+        send.reset_mock()
+        page.click("#modal .icon")
+        strip_row.get_by_text("Review").click()
         page.click("#pairLan")
         page.wait_for_function("!dirty && !saving")
         page.reload()
@@ -336,6 +351,19 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         assert page.evaluate("state.lights.at(-1).kind==='tv4'")
         assert not ha.calls
         send.assert_not_called()
+        page.click("#stream")
+        target=page.locator(".rateRow").filter(has_text="H61E0")
+        assert 'Govee LAN' in target.inner_text()
+        target.locator('select').select_option('500')
+        page.click("#playNow")
+        page.wait_for_selector("#playing:has-text('sent over LAN')")
+        page.click("#stopStream")
+        page.wait_for_selector("#lastRun:has-text('sent over LAN')")
+        page.click("#lastRun")
+        assert "Govee LAN" in page.inner_text("#playStats")
+        assert page.is_hidden("#stopDetails")
+        assert not ha.calls and send.call_count>=3
+        assert all(c.args[0]=="10.0.0.1" for c in send.call_args_list)
     assert not errors, errors
     browser.close()
     http.shutdown()

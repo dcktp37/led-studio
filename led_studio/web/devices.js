@@ -124,6 +124,30 @@ function scanAction(i){
     prepareLayout()
     workspaceStore.setItem('deviceProfilesV1',JSON.stringify(profiles))
     countLights();persist();storeLayout();flushWorkspace();closeModal();render()
+    toast('Paired with '+lan.model+' over LAN')
+  }
+}
+// Use the same validated single-frame endpoint as Studio. Never switch a
+// saved route or include the other devices in the current layout.
+function testLan(i){
+  const lan=lanLights[i]
+  if(!lan||lanScanning||busy||starting||workspace.preview||running.active)return
+  const {device,saved}=scanEntry(lan,fixtureList())
+  const name=saved!=null?profileFor(saved).name:device.name
+  modal('Test direct LAN','<p><b>'+esc(name)+'</b><br>'+esc(lan.name)+' · '+esc(lan.ip)+'</p>'+
+    '<p>Turn just this controller blue at 35% brightness. This replaces its current color and leaves it on. Your layout and control path stay the same.</p>'+
+    '<p id="testStatus" role="status"></p><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="testBlue" class="primary">Send blue</button></div>')
+  const button=$('testBlue'),status=$('testStatus')
+  button.onclick=async()=>{
+    if(busy||running.active||starting||lanScanning)return
+    busy=true;button.disabled=true;updateStatus()
+    status.textContent='Sending…'
+    try{
+      const response=await api('apply',{targets:[{entity:lan.entity,level:35,rgb:[0,0,255]}]})
+      const result=response.results[0]
+      status.textContent=result.sent?'Sent over LAN. Check which light turned blue. The controller does not confirm delivery.':result.error||'No command sent.'
+    }catch(e){status.textContent='Test failed. '+e.message}
+    finally{busy=false;updateStatus()}
   }
 }
 function discoveryPanel(devices){
@@ -136,7 +160,8 @@ function discoveryPanel(devices){
     const action=saved!=null?'Configure':review!=null?'Review':'Add'
     return '<div class="scanRow"><span><b>'+esc(name)+'</b><small>'+esc(form+lan.model+' · '+status)+'</small>'+
       '<small>'+esc(lan.ip+' · '+lan.name.split(' · ').pop())+'</small></span>'+
-      '<button class="bare" onclick="scanAction('+i+')">'+action+'</button></div>'
+      '<div class="scanActions"><button class="bare" onclick="scanAction('+i+')">'+action+'</button>'+
+      (workspace.preview?'':'<button class="bare lanTest" onclick="testLan('+i+')">Test</button>')+'</div></div>'
   })
   const status=lanScanning?'Finding lights…':lanMessage||rows.length+' found on this scan'
   return '<div class="discoveryBar"><div><b>Govee LAN</b><small role="status">'+esc(status)+'</small></div>'+

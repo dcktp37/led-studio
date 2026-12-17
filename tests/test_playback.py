@@ -125,3 +125,4 @@ class PlayerTest(unittest.TestCase):
         result=self.run_clock(fail)
         self.assertEqual(result["tracks"][0]["failed"],3)
         self.assertEqual(result["tracks"][0]["state"],"failed")
+        self.assertEqual(result["tracks"][0]["last_error"],"Timeout")

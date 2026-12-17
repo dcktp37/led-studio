@@ -377,6 +377,7 @@ class Playback:
                     failures += 1
                     with self.lock:
                         row["failed"] += 1
+                        row["last_error"] = exc.msg
                     event(logging.WARNING, "playback_error", entity=key, reason=exc.msg,
                           consecutive=failures)
                     if failures >= 3:
@@ -396,10 +397,13 @@ class Playback:
                     row["skipped"] += skipped
                     row["latency_ms"] = ms
                 if row["accepted"] == 1 or row["accepted"] % 30 == 0:
-                    event(logging.DEBUG, "playback_sample", entity=key, latency_ms=ms,
+                    event(logging.INFO if row["accepted"] == 1 else logging.DEBUG, "playback_sample", entity=key, latency_ms=ms,
                           route=row["route"], updates=row["accepted"], skipped=row["skipped"])
         except Exception as exc:
             reason = "failed"
+            with self.lock:
+                row["failed"] += 1
+                row["last_error"] = type(exc).__name__
             event(logging.ERROR, "playback_failure", entity=key, reason=type(exc).__name__)
         finally:
             if output:
