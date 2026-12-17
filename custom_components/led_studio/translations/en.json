@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a dashboard light",
+        "description": "Choose one local color light. Use the new dashboard entity for manual control. Commands sent directly to the original light bypass LED Studio.",
+        "data": {"source": "Original light"}
+      }
+    },
+    "error": {"invalid_source": "Choose an original color light."},
+    "abort": {"already_configured": "This light already has a dashboard control."}
+  }
+}

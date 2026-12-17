@@ -141,6 +141,35 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.close()
     ha.models, ha.states = original_models, original_states
+    # An opt-in dashboard light publishes a cycle without starting playback.
+    dashboard = row("wall_dashboard", "rgb")
+    dashboard["attributes"]["led_studio_source"] = "light.wall"
+    ha.states.append(dashboard)
+    http.studio = s.Studio(path / 'dashboard',ha)
+    http.studio.preview = False
+    page = browser.new_page(viewport={"width":390,"height":844}, has_touch=True, is_mobile=True)
+    page.set_default_timeout(5000)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto("http://127.0.0.1:%d/" % http.server_port)
+    page.click("#linkFirst")
+    page.fill("#findLight", "light.wall")
+    assert page.locator(".haLight").count()==1
+    page.check("#rows input")
+    page.click("#addSelected")
+    page.click("#stream")
+    page.click("#dashboardEffects summary")
+    assert page.is_disabled("#publishEffect")
+    page.locator("#rateList select").select_option("1000")
+    page.fill("#effectTitle","Shower rainbow")
+    page.click("#publishEffect")
+    page.wait_for_selector("#publishStatus:has-text('light.wall_dashboard'):has-text('Saved')")
+    assert len(ha.calls)==1 and ha.calls[0][0]=="services/led_studio/publish_effect"
+    assert len(ha.calls[0][1]["cycle"]["frames"])==256
+    assert not http.studio.playback_status()["active"]
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    ha.calls.clear()
+    ha.states.pop()
+    page.close()
     # Upgrade an auto-saved sample room. No manual clearing should be needed.
     other=path / 'upgrade'
     http.studio = s.Studio(other,ha)

@@ -238,10 +238,11 @@ function renderPlayback(){
   elem('stopStream').disabled=running.stopping
   if(active){
     const failed=running.tracks.filter(t=>t.state==='failed').length
+    const held=running.tracks.filter(t=>t.state==='overridden').length
     const total=running.tracks.length
     let time=running.duration?Math.max(0,running.duration-running.elapsed)+'s left':'Until stopped'
     elem('playing').textContent=running.stopping?'Finishing pending commands…':
-      'Playing · '+(total-failed)+' of '+total+' lights · '+time+(failed?' · '+failed+' failed':'')
+      'Playing · '+(total-failed-held)+' of '+total+' lights · '+time+(held?' · '+held+' independent':'')+(failed?' · '+failed+' failed':'')
   }
   const box=elem('playStats')
   if(box)box.textContent=playbackSummary()
@@ -324,10 +325,16 @@ function playbackDialog(){
       (reason?'':'<select id="rate'+index+'" aria-label="Update interval for '+esc(entity)+'">'+
         choices.map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select>')+'</label>'
   }).join('')
+  const publishable=linked.filter(t=>t.mode==='rgb'&&t.zone==null&&lookup(t.entity)?.dashboard)
+  const publishing=publishable.length?
+    '<details id="dashboardEffects"><summary>Save a dashboard effect</summary>'+
+    '<p>Choose one local light and its update interval above. Save this animation to its Effects menu without turning it on. Reusing a name replaces that effect.</p>'+
+    '<label class="field" for="effectTitle">Effect name</label><input id="effectTitle" maxlength="48">'+
+    '<button class="secondary" id="publishEffect" disabled>Save to dashboard</button><p id="publishStatus" role="status"></p></details>':''
   modal('Play on lights','<p><b>'+esc(currentTitle())+'</b> · Runs on your HA server, even when you close the app. Only selected lights will turn on.</p>'+
     '<p>Choose local lights or mapped zones. Leave cloud devices on Skip. Repeated commands may override manual controls and automations.</p>'+
     (linked.some(t=>localKey(t.entity))?'<p>Choose Animate zones to try experimental DreamView. Start at 5 fps. Timed intervals send one color to the entire light.</p>':'')+
-    '<div id="rateList">'+rows+'</div><label for="runTime" class="field">Stop after</label>'+
+    '<div id="rateList">'+rows+'</div>'+publishing+'<label for="runTime" class="field">Stop after</label>'+
     '<select id="runTime"><option value="30">30 seconds · Test</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600">1 hour</option><option value="0">Run until stopped</option></select>'+
     '<p id="rateTotal" role="status"></p><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" id="playNow">Start playback</button></div>')
   const selectedTracks=()=>linked.map((t,index)=>({...t,interval_ms:t.mode?+elem('rate'+index).value:0})).filter(t=>t.interval_ms)
@@ -336,7 +343,26 @@ function playbackDialog(){
     const total=list=>list.reduce((sum,t)=>sum+1000/t.interval_ms,0)
     const rate=total(tracks.filter(t=>t.interval_ms>=500)),fps=total(tracks.filter(t=>t.interval_ms<500))
     elem('rateTotal').textContent=tracks.length?tracks.length+' of 8 lights · Up to '+Number(rate.toFixed(2))+' of 6 calls/s'+(fps?' · '+fps+' of 80 fps':''):'Select an update interval for at least one light.'
+    if(publishing){
+      const canSave=tracks.length===1&&publishable.some(t=>t.entity===tracks[0].entity)
+      elem('publishEffect').disabled=!canSave||!elem('effectTitle').value.trim()
+      elem('publishStatus').textContent=canSave?'Save to '+lookup(tracks[0].entity).dashboard:'Select exactly one dashboard light above.'
+    }
     elem('playNow').disabled=!tracks.length||tracks.length>8||rate>6.000001||fps>80
+  }
+  if(publishing){
+    const title=elem('effectTitle'),button=elem('publishEffect'),status=elem('publishStatus')
+    title.value=currentTitle().slice(0,48)
+    title.oninput=budget
+    button.onclick=async()=>{
+      const {targets,period_ms}=sampleCycle(selectedTracks(),0)
+      button.disabled=true
+      status.textContent='Saving…'
+      try{
+        const r=await api('publish',{target:targets[0],period_ms,name:title.value.trim()})
+        status.textContent='Saved Studio · '+r.name+' in Effects on '+r.dashboard
+      }catch(e){status.textContent=e.message;button.disabled=false}
+    }
   }
   elem('rateList').onchange=budget
   budget()
@@ -360,7 +386,7 @@ function confirmFrame(){
     return {entity,level:Math.round(o.v),rgb:rgb(o.c),kelvin:o.k||3500}
   })
   if(!targets.length)return imports()
-  const effects=targets.map(t=>t.level?directory.find(d=>d.entity===t.entity)?.effects||[]:[])
+  const effects=targets.map(t=>t.level&&!lookup(t.entity)?.dashboard?directory.find(d=>d.entity===t.entity)?.effects||[]:[])
   const native=effects.some(e=>e.length)
   modal('Apply one frame','<p>Send the captured frame once. Off lights and zero brightness will turn off. Demo lights are skipped. '+(native?'Choose a device effect to send its name instead of the frame color. Playback depends on the integration.':'Each linked entity gets one color.')+'</p><div id="review">'+targets.map((t,i)=>'<div class="line"><small>'+(links[i].zone==null?'':'Zone '+(links[i].zone+1)+' · ')+esc(routeName(t.entity))+'</small><strong style="color:'+hex(t.rgb)+'">'+(t.level?t.level+'%':'Off')+'</strong></div>'+(effects[i].length?'<select id="native'+i+'" aria-label="Device effect for '+esc(t.entity)+'"><option value="">Frame color</option>'+effects[i].map((v,j)=>'<option value="'+j+'">'+esc(v)+'</option>').join('')+'</select>':'')).join('')+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="sendNow" class="primary">Apply to '+targets.length+' light'+(targets.length===1?'':'s')+'</button></div>')
   elem('sendNow').onclick=async()=>{

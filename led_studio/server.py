@@ -20,7 +20,7 @@ if __package__:
 else:
     import govee
 
-VERSION = "0.1.0-alpha.9"
+VERSION = "0.2.0-alpha.1"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")
@@ -58,6 +58,8 @@ def parse_light(row):
     if not ENTITY.fullmatch(key):
         return None
     a = row.get("attributes") or {}
+    if "led_studio_source" in a:
+        return None  # Dashboard mirrors must never be selected as output devices.
     # A color bulb can be off, unavailable, or in white mode during discovery.
     # Current color and RGB attributes alone do not describe its controls.
     reported = a.get("supported_color_modes")
@@ -192,7 +194,7 @@ def core(path, payload=None):
         response = conn.getresponse()
         if not 200 <= response.status < 300:
             raise Problem(502, f"Home Assistant HTTP {response.status}")
-        if payload and path != "template":
+        if payload and path != "template" and not path.endswith("?return_response"):
             return None
         return json.load(response)
     except (OSError, HTTPException, ValueError) as exc:
@@ -278,6 +280,7 @@ def compile_tracks(body, devices):
 
 class Playback:
     def __init__(self, ha, period, duration, tracks, *, devices=None):
+        self.managed = {key for key in tracks if (devices or {}).get(key, {}).get("dashboard")}
         self.outputs = {k: govee.Output(devices[k]) for k in tracks if local_key(k)}
         self.ha = ha
         self.period = period
@@ -330,13 +333,27 @@ class Playback:
                 index = int(((now - self.start_time) % self.period) / self.period * SAMPLES)
                 params = frames[min(index, SAMPLES - 1)]
                 due = now + interval
-                if params == previous and (not output or "bands" not in params):
+                if key not in self.managed and params == previous and (not output or "bands" not in params):
                     with self.lock:
                         row["unchanged"] += 1
                     continue
                 try:
                     if output:
                         send_local(output, params)
+                    elif key in self.managed:
+                        # Keep the room clock running during a dashboard override.
+                        # The companion serializes this check with manual commands.
+                        reply = self.ha("services/led_studio/room_frame?return_response", {
+                            "source": key, "params": {k: v for k, v in params.items() if k != "entity_id"}})
+                        accepted = (reply or {}).get("service_response", {}).get("accepted")
+                        if type(accepted) is not bool:
+                            raise Problem(502, "Missing dashboard acknowledgement")
+                        with self.lock:
+                            row["state"] = "playing" if accepted else "overridden"
+                        if not accepted:
+                            failures = 0
+                            due = max(due, time.monotonic() + .1)
+                            continue
                     else:
                         self.ha("services/light/turn_on", params)
                 except Problem as exc:
@@ -460,6 +477,12 @@ class Studio:
             if not isinstance(states, list):
                 raise Problem(502, "Invalid states response")
             all_lights = [v for row in states if (v := parse_light(row))]
+            mirrors = {row["attributes"]["led_studio_source"]: row["entity_id"] for row in states
+                       if str(row.get("entity_id", "")).startswith("light.")
+                       and isinstance((row.get("attributes") or {}).get("led_studio_source"), str)}
+            for d in all_lights:
+                if d["entity"] in mirrors:
+                    d["dashboard"] = mirrors[d["entity"]]
             lights = [d for d in all_lights if d["mode"] in ("rgb", "white", "dim")]
         except Problem as ex:
             self.last_scan = ex.msg
@@ -534,6 +557,27 @@ class Studio:
         finally:
             self.applying.release()
 
+    def publish(self, body):
+        if self.preview:
+            raise Problem(403, "Preview only is enabled in app configuration")
+        name = body.get("name")
+        if not isinstance(name, str) or not name.isprintable() or not 1 <= len(name.strip()) <= 48:
+            raise Problem(400, "Enter an effect name of 1 to 48 characters")
+        target = body.get("target")
+        key = target.get("entity") if isinstance(target, dict) else None
+        if not isinstance(key, str) or not ENTITY.fullmatch(key):
+            raise Problem(400, "Choose one Home Assistant light")
+        source = next((d for d in self.lights() if d["entity"] == key), None)
+        if not source or source["mode"] != "rgb" or not source.get("dashboard"):
+            raise Problem(409, "Set up a dashboard light in the LED Studio integration first")
+        period = body.get("period_ms")
+        compile_tracks({"period_ms": period, "duration": 0, "targets": [target]}, {key: source})
+        cycle = {field: target[field] for field in ("interval_ms", "level", "frames")}
+        cycle.update(name=name.strip(), period_ms=period)
+        self.ha("services/led_studio/publish_effect", {"source": key, "cycle": cycle})
+        event(logging.INFO, "effect_published", entity=key)
+        return {"dashboard": source["dashboard"], "name": cycle["name"]}
+
     def apply(self, body):
         if self.preview:
             raise Problem(403, "Preview only is enabled in app configuration")
@@ -564,6 +608,8 @@ class Studio:
                     results.append(dict(entity=key, error="Unknown capabilities"))
                     continue
                 action, params = command(src, devices[key])
+                if devices[key].get("dashboard") and "effect" in params:
+                    raise Problem(409, "Select Manual and start native effects on the original light")
                 work.append((action, params))
             self.last = time.monotonic()
             event(logging.INFO, "apply_start", requested=len(targets))
@@ -576,7 +622,9 @@ class Studio:
                         results.append(dict(entity=key, sent=True))
                         event(logging.INFO, "govee_datagram_sent", entity=key, action=action)
                         continue
-                    self.ha("services/light/" + action, params)
+                    # Snapshots also take manual control from a dashboard effect.
+                    destination = devices[key].get("dashboard", key)
+                    self.ha("services/light/" + action, {**params, "entity_id": destination})
                     results.append(dict(entity=key, accepted=True))
                     event(logging.DEBUG, "service_accepted", entity=key, action=action,
                           ms=round((time.monotonic()-start)*1000))
@@ -635,7 +683,7 @@ class Handler(BaseHTTPRequestHandler):
             file = "index.html" if route == "/" else route[1:]
             if re.fullmatch(r"[a-z]+\.(js|html|css)", file) and (WEB / file).is_file():
                 return self.reply(200, (WEB / file).read_bytes(), mimetypes.guess_type(file)[0])
-        if self.command == "POST" and route in {"/api/workspace", "/api/apply", "/api/playback", "/api/govee"}:
+        if self.command == "POST" and route in {"/api/workspace", "/api/apply", "/api/playback", "/api/govee", "/api/publish"}:
             if self.headers.get("X-LED-Studio") != "1" or self.headers.get_content_type() != "application/json":
                 raise Problem(403, "Expected an editor request")
             length = int(self.headers.get("Content-Length", "0"))
@@ -644,6 +692,8 @@ class Handler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length))
             if not isinstance(payload, dict):
                 raise Problem(400, "Expected JSON object")
+            if route == "/api/publish":
+                return self.reply(200, app.publish(payload))
             if route == "/api/govee":
                 return self.reply(200, list(app.discover_lan().values()))
             if route == "/api/playback":

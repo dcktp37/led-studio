@@ -1,0 +1,26 @@
+publish_effect:
+  name: Publish an effect
+  description: Add or update a sampled LED Studio effect without starting playback.
+  fields:
+    source:
+      required: true
+      selector:
+        entity:
+          domain: light
+    cycle:
+      required: true
+      selector:
+        object:
+room_frame:
+  name: Send a room frame
+  description: Send a sampled color only when the dashboard control follows the room.
+  fields:
+    source:
+      required: true
+      selector:
+        entity:
+          domain: light
+    params:
+      required: true
+      selector:
+        object:

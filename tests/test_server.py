@@ -31,7 +31,7 @@ class FakeCore:
         if path == "template":
             return getattr(self, "models", [])
         self.calls.append((path, payload))
-        if payload["entity_id"] == "light.porch":
+        if payload.get("entity_id") == "light.porch":
             raise s.Problem(502, "Home Assistant HTTP 500")
 
 

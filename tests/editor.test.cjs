@@ -41,6 +41,10 @@ function editor(){
       case './api/lights':
         result=[{entity:'light.wall',name:'Wall <test>',mode:'rgb',available:true}]
         break
+      case './api/publish':
+        calls.push(payload)
+        result={dashboard:'light.wall_dashboard',name:payload.name}
+        break
       case './api/apply':
         calls.push(payload)
         result={results:[{entity:'light.wall',accepted:true}]}
@@ -132,6 +136,19 @@ function editor(){
   assert.deepEqual(Array.from(cycle.targets[0].frames[0]),target.rgb)
   assert.notDeepEqual(cycle.targets[0].frames[0],cycle.targets[0].frames[128])
   assert.equal(app.run("state.motion.phase"),phase)
+  app.run("directory[0].dashboard='light.wall_dashboard';playbackDialog()")
+  assert.match(app.get('modal').innerHTML,/Save a dashboard effect/)
+  assert.equal(app.get('publishEffect').disabled,true)
+  app.get('rate0').value='500'
+  app.get('rateList').onchange()
+  assert.equal(app.get('publishEffect').disabled,false)
+  await app.get('publishEffect').onclick()
+  assert.match(app.get('publishStatus').textContent,/Saved Studio .*light.wall_dashboard/)
+  const saved=calls.pop()
+  assert.equal(saved.target.entity,'light.wall')
+  assert.deepEqual(saved.target.frames,JSON.parse(JSON.stringify(cycle.targets[0].frames)))
+  assert.equal(app.run('running.active'),false)
+  app.run("delete directory[0].dashboard;closeModal()")
   app.run("state.native={id:1,name:'<example>'};transport()")
   assert.match(app.get('transport').innerHTML,/&lt;example&gt;/)
   // Compare real output packets against exact field samples, not the fixture's name.

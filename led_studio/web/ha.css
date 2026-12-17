@@ -58,3 +58,6 @@
 .scanDetails summary{color:var(--vio);padding:8px 0;cursor:pointer}
 .scanDetails div{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .scanDetails small{display:block}
+#dashboardEffects{border-block:1px solid var(--line);padding:12px 0;margin:16px 0;overflow-wrap:anywhere}
+#dashboardEffects summary{color:var(--vio);cursor:pointer;font-weight:600;line-height:2}
+#dashboardEffects input,#publishEffect{width:100%;margin-top:10px}
