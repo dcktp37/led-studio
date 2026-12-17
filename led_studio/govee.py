@@ -32,12 +32,17 @@ def bands(colors):
     return dream(0xb0, payload)
 
 
-def device_key(sku, device):
-    """Use the full controller ID on both transports. Never match on a suffix."""
-    if not isinstance(device, str) or not isinstance(sku, str):
+def controller_id(device):
+    if not isinstance(device, str):
         return None
     serial = device.strip().replace(":", "").replace("-", "").upper()
-    if not re.fullmatch("[0-9A-F]{12}|[0-9A-F]{16}", serial) or not re.fullmatch("H[A-Z0-9]{4,6}", sku):
+    return serial if re.fullmatch("[0-9A-F]{12}|[0-9A-F]{16}", serial) else None
+
+
+def device_key(sku, device):
+    """Use the full controller ID on both transports. Never match on a suffix."""
+    serial = controller_id(device)
+    if not serial or not isinstance(sku, str) or not re.fullmatch("H[A-Z0-9]{4,6}", sku):
         return None
     return "govee." + sha256((sku + "/" + serial).encode()).hexdigest()[:16]
 

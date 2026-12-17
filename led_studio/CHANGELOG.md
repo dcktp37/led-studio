@@ -1,3 +1,10 @@
+## 0.2.0-alpha.2
+
+- Show a row for every Govee LAN scan result above the separate saved device list. Add lights directly from the scan or configure an existing device.
+- Recognize strips such as the H61E0 when Home Assistant supplies a full Govee ID without a model. Preserve manual shapes and output mappings.
+- Suggest a shape for a matching duplicate Home Assistant entry. Choose **Review** to verify the controller before switching that saved device to LAN.
+- Update the LED Studio app only. The optional dashboard integration is unchanged.
+
 ## 0.2.0-alpha.1
 
 - Add an optional dashboard light with an Effects menu. Add this same repository to HACS as an Integration, download LED Studio, restart Core and select a local RGB light in Devices & services.

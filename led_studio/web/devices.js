@@ -89,28 +89,70 @@ let t=(j+.5)/count,[x,y]=linePoint(pts,t),zone=Math.floor(t*p.zones),hue=p.zones
 str+='<circle cx="'+x+'" cy="'+y+'" r="'+(count>70?1.9:2.8)+'" fill="hsl('+hue+' 95% 72%)"/>'}
 let [x,y]=pts[0]
 return '<svg viewBox="0 0 280 104" aria-label="Device map, first LED marked"><polyline stroke="#524268" stroke-width="3" points="'+pts.map(p=>p.join(',')).join(' ')+'"/>'+str+'<circle r="9" cx="'+x+'" cy="'+y+'" fill="#e5dcff"/><text x="'+x+'" y="'+(y+4)+'" text-anchor="middle" style="fill:#201732;font:600 12px system-ui">1</text></svg>'}
-function discoveryPanel(){
-  const paired=lanLights.filter(d=>directory.some(h=>h.lanKey===d.entity)||Object.keys(bindings).some(id=>routed(id)===d.entity))
-  const status=lanScanning?'Finding lights…':lanMessage||lanLights.length+' found · '+paired.length+' matched'
-  const details=lanLights.map(d=>{
-    const owner=Object.keys(bindings).find(id=>routed(id)===d.entity)
-    const match=directory.find(h=>h.lanKey===d.entity)
-    const identity=owner?profileFor(owner).name:match?.name||'No exact match'
-    return '<div><b>'+esc(identity)+'</b><small>'+esc(d.name)+' · '+esc(d.ip)+'</small></div>'
-  }).join('')
+function scanEntry(lan,devices){
+  const ids=Object.keys(bindings).map(Number)
+  const owner=ids.find(id=>routed(id)===lan.entity)
+  const device=devices.find(d=>knownRoute(d)===lan.entity)||lan
+  const saved=owner??ids.find(id=>bindings[id]===device.entity)
+  if(saved!=null)return {saved,device}
+  const aliases=ids.filter(id=>{
+    const p=profiles[id]
+    return p&&!p.lan&&!p.manualRoute&&!p.zoneLinks&&!p.manualOutput&&p.sampleZone==null&&
+      siblingController(lookup(bindings[id]))===lan
+  })
+  return {device,review:aliases.length===1?aliases[0]:undefined}
+}
+function scanAction(i){
+  const lan=lanLights[i]
+  if(lanScanning||!lan)return
+  const {saved,device,review}=scanEntry(lan,fixtureList())
+  if(saved!=null)return deviceInfo(saved)
+  const add=()=>updateLayout([{device,checked:true}])
+  if(review==null)return add()
+  const p=profiles[review]
+  modal('Is this the same light?',
+    '<p>Saved device<br><b>'+esc(p.name)+'</b><br>'+esc(bindings[review])+'</p>'+
+    '<p>LAN controller<br><b>'+esc(device.name)+'</b><br>'+esc(lan.name)+' · '+esc(lan.ip)+'</p>'+
+    '<p>Check the controller in Govee Home. Use LAN keeps your layout and switches this device to direct control across scenes. If these are different lights, add the controller separately.</p>'+
+    '<button class="primary full" id="pairLan">Use LAN</button><button class="secondary full" id="separateLan">Add separately</button>')
+  $('separateLan').onclick=add
+  $('pairLan').onclick=()=>{
+    if(lanScanning||scanEntry(lan,fixtureList()).review!==review)return closeModal()
+    p.lan=lan.entity
+    p.manualRoute=true
+    autoProfile(review,lan)
+    prepareLayout()
+    workspaceStore.setItem('deviceProfilesV1',JSON.stringify(profiles))
+    countLights();persist();storeLayout();flushWorkspace();closeModal();render()
+  }
+}
+function discoveryPanel(devices){
+  const rows=lanLights.map((lan,i)=>{
+    const {saved,device,review}=scanEntry(lan,devices)
+    const spec=fixtureLibrary[modelCode(lan)]
+    const name=saved!=null?profileFor(saved).name:device===lan?spec?.title||'Govee light':device.name
+    const form=spec?shapeLabels[spec.kind]+' · ':''
+    const status=saved!=null?(routed(saved)!==lan.entity?'Saved via HA':state.lights.some(l=>l.id===saved)?'In layout':'Saved'):review!=null?'Possible duplicate':'Available'
+    const action=saved!=null?'Configure':review!=null?'Review':'Add'
+    return '<div class="scanRow"><span><b>'+esc(name)+'</b><small>'+esc(form+lan.model+' · '+status)+'</small>'+
+      '<small>'+esc(lan.ip+' · '+lan.name.split(' · ').pop())+'</small></span>'+
+      '<button class="bare" onclick="scanAction('+i+')">'+action+'</button></div>'
+  })
+  const status=lanScanning?'Finding lights…':lanMessage||rows.length+' found on this scan'
   return '<div class="discoveryBar"><div><b>Govee LAN</b><small role="status">'+esc(status)+'</small></div>'+
     '<button id="scanLan" class="secondary" onclick="scan()" '+(lanScanning?'disabled':'')+'>Refresh</button></div>'+
-    (details&&!lanScanning?'<details class="scanDetails"><summary>Scan details</summary>'+details+'</details>':'')
+    (rows.length&&!lanScanning?'<div class="scanDetails">'+rows.join('')+'</div>':'')
 }
 function manager(){
-const unlinked=fixtureList().map((d,i)=>({d,i})).filter(({d})=>visibleLight(d)&&!Object.values(bindings).includes(d.entity))
+const devices=fixtureList(),saved=myDevices()
+const unlinked=devices.map((d,i)=>({d,i})).filter(({d})=>visibleLight(d)&&!knownRoute(d)&&!Object.values(bindings).includes(d.entity))
 const found=unlinked.map(({d,i})=>'<button class="foundDevice" onclick="addDiscovered('+i+')" '+(d.available&&!lanScanning?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(fixtureDescription(d))+'</small><small>'+esc(localKey(d.entity)?d.ip:d.entity)+'</small></span><b>'+(d.available?'Add':'Unavailable')+'</b></button>').join('')
 
-$('other').innerHTML='<div class="line title"><h1>Devices</h1><button class="primary" onclick="deviceInfo(null)">'+icon('plus')+'Virtual device</button></div><p>Add a light to place it. Known models get their shape and controls automatically.</p>'+discoveryPanel()+'<div id="deviceCards">'+myDevices().sort((a,b)=>Number(!!bindings[b.id])-Number(!!bindings[a.id])).map(d=>{
+$('other').innerHTML='<div class="line title"><h1>Devices</h1><button class="primary" onclick="deviceInfo(null)">'+icon('plus')+'Virtual device</button></div><p>Add a light to place it. Known models get their shape and controls automatically.</p>'+discoveryPanel(devices)+'<div id="deviceCards">'+(saved.length?'<h2>Saved devices · '+saved.length+'</h2>':'')+saved.sort((a,b)=>Number(!!bindings[b.id])-Number(!!bindings[a.id])).map(d=>{
 let p=profileFor(d.id),present=state.lights.some(l=>l.id===d.id)
 return '<article class="card"><button class="device" onclick="deviceInfo('+d.id+')"><span class="orb" style="--c:#c4acff">'+icon(d.icon)+'</span><span><strong>'+esc(d.name)+'</strong><small>'+esc(bindings[d.id]?setupSummary(d.id):'Virtual')+'</small></span></button><button class="mapView" aria-label="Configure '+esc(d.name)+'" onclick="deviceInfo('+d.id+')">'+diagram(p,d)+'</button><div class="line"><small>'+ (p.kind==='point'?modeNames[d.mode]:profileSummary(p))+'</small><button class="bare" onclick="deviceInfo('+d.id+')">Configure</button></div><button class="secondary full" onclick="openDevice('+d.id+')">'+(present?'Show in Studio':'Add to layout')+'</button></article>'}).join('')+'</div>'+
- '<div class="line"><h2>Discovered lights</h2></div>'+filterControl('managerWhite')+
- '<div id="foundList">'+(found||'<p>'+(!fixtureList().length?'No compatible lights found. Switch-only lights are hidden.':!fixtureList().some(visibleLight)?'No color lights found. Try including tunable whites and dimmers.':'All matching lights are already linked.')+'</p>')+'</div>'
+ '<div class="line"><h2>Other Home Assistant lights</h2></div>'+filterControl('managerWhite')+
+ '<div id="foundList">'+(found||'<p>'+(!fixtureList().length?'No compatible lights found. Switch-only lights are hidden.':!fixtureList().some(visibleLight)?'No color lights found. Try including tunable whites and dimmers.':'No additional lights to show.')+'</p>')+'</div>'
 const toggle=$('managerWhite')
 if(toggle)toggle.onchange=()=>setWhiteFilter(toggle.checked)
 }
@@ -183,7 +225,10 @@ for(const button of buttons){
 $('source').onchange=()=>{
   const chosen=lookup($('source').value),shape=suggestedKind(chosen)
   $('modelHint').textContent=chosen?.model||device?.model||''
-  if(shape&&$('kind').value==='point')Array.from(buttons).find(b=>b.dataset.shape===shape)?.click()
+  if(shape&&$('kind').value==='point'&&!p.manualShape){
+    Array.from(buttons).find(b=>b.dataset.shape===shape)?.click()
+    $('zones').value=fixtureLibrary[modelCode(chosen)]?.zones||defaultSamples(shape)
+  }
   refresh()
 }
 function read(){
@@ -226,6 +271,7 @@ if(bindings[id]){
   else if(!home?.dashboard&&p.rejoin)a.rejoin=p.rejoin
   const sku=modelCode(lookup(source))||modelCode(home)||p.sku
   if(sku)a.sku=sku
+  else if(p.suggestedSku&&a.kind===p.kind)a.suggestedSku=p.suggestedSku
   if(p.manualShape||a.kind!==p.kind||a.zones!==p.zones||a.leds!==p.leds)a.manualShape=true
   else if(p.automatic)a.automatic=true
   if(p.manualRoute||source!==active)a.manualRoute=true

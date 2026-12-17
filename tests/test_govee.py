@@ -52,6 +52,24 @@ class LocalTest(unittest.TestCase):
         self.assertNotIn("AA:BB", json.dumps(lights))
         self.assertNotIn("goveelife", json.dumps(lights))
 
+    def test_missing_model_uses_only_unique_full_govee_identifier(self):
+        serial = "AA:BB:CC:DD:EE:FF:01:02"
+        lights = [dict(entity=f"light.fixture_{i}", model="", mode="rgb") for i in range(7)]
+        rows = [[d["entity"], "", "", str(i), [["goveelife", serial]], ""] for i, d in enumerate(lights)]
+        rows[1][4] = [["hubitat", serial]]
+        rows[2][5] = "BB:BB:CC:DD:EE:FF:01:02"
+        rows[3][4] = [["goveelife", "0102"]]
+        rows[4][1] = "H7075 H61E0"
+        rows[5][1] = "device_h7075_rgb"
+        rows[6][4], rows[6][5] = [], serial
+        s.attach_registry(lights, rows)
+        self.assertIn(KEY, lights[0]["lanCandidates"])
+        self.assertEqual(lights[5]["lanKey"], KEY)
+        for i in (1, 2, 3, 4, 6):
+            self.assertNotIn("lanKey", lights[i])
+            self.assertNotIn("lanCandidates", lights[i])
+        self.assertNotIn("AA:BB", json.dumps(lights))
+
     def test_segment_order_and_identity(self):
         def registry(groups, numbers):
             lights = [dict(entity="light.strip"+suffix, model="", mode="rgb")

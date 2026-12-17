@@ -290,6 +290,52 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.wait_for_selector("#playStatus",state="hidden")
         assert len(ha.calls) == before
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    # Three saved cards and four LAN replies, including two HA paths for a strip.
+    ha = FakeCore()
+    ha.states, ha.models = [], []
+    scanned = {}
+    for i, (name, model) in enumerate([('strip_2','H61E0'), ('side','H7075'),
+                                      ('tv','H6167'), ('roof','H707C')], 1):
+        ip, serial = f"10.0.0.{i}", f"12345678000{i}"
+        reply = s.govee.parse_reply(s.govee.packet("scan", sku=model, ip=ip, device=serial), ip)[1]
+        scanned[reply["entity"]] = reply
+        ha.states.append(row(name, "rgb"))
+        ha.models.append(["light."+name, "", "" if i==1 else model, name, [["goveelife",serial]], ""])
+    ha.states.extend([row('strip','rgb'),row('front','rgb')])
+    ha.states[0]['attributes']['friendly_name'] = ha.states[-2]['attributes']['friendly_name'] = 'Test strip'
+    ha.models.append(['light.front', 'H7075', ''])
+    http.studio = s.Studio(path/'scan',ha)
+    with patch.object(s.govee, 'discover', return_value=scanned), patch.object(s.govee, 'transmit') as send:
+        page.reload()
+        page.wait_for_selector("#saved:has-text('6 color')")
+        page.click("#haLights")
+        for entity in ('strip','front','side'):
+            page.locator('#rows label').filter(has=page.get_by_text('light.'+entity, exact=True)).locator('input').check()
+        page.click('#addSelected')
+        page.wait_for_function("!dirty && !saving")
+        page.click("nav button:text('Devices')")
+        page.click("#scanLan")
+        page.wait_for_selector(".discoveryBar:has-text('4 found')")
+        assert page.locator("#deviceCards article").count() == 3
+        assert page.locator(".scanRow:visible").count() == 4
+        for width in (320,390):
+            page.set_viewport_size({"width":width, "height":844})
+            assert page.locator(".scanRow").evaluate_all("rows=>rows.every(r=>r.scrollWidth<=r.clientWidth+1)")
+        strip_card=page.locator('#deviceCards article').filter(has_text="Test strip")
+        assert '15 zones' in strip_card.inner_text()
+        page.locator(".scanRow").filter(has_text="H61E0").get_by_text("Review").click()
+        page.click("#pairLan")
+        page.wait_for_function("!dirty && !saving")
+        page.reload()
+        page.wait_for_selector("#saved:has-text('3 linked here')")
+        page.click("nav button:text('Devices')")
+        assert 'M1 strip · H61E0 · Govee LAN' in strip_card.inner_text()
+        assert page.locator("#deviceCards article").count() == 3
+        page.locator(".scanRow").filter(has_text="H6167").get_by_text("Add").click()
+        page.wait_for_selector("#saved:has-text('4 linked here')")
+        assert page.evaluate("state.lights.at(-1).kind==='tv4'")
+        assert not ha.calls
+        send.assert_not_called()
     assert not errors, errors
     browser.close()
     http.shutdown()

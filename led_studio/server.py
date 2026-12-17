@@ -20,7 +20,7 @@ if __package__:
 else:
     import govee
 
-VERSION = "0.2.0-alpha.1"
+VERSION = "0.2.0-alpha.2"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")
@@ -106,15 +106,23 @@ def attach_registry(lights, rows):
         registry, identifiers, serial = row[3:]
         if isinstance(registry, str) and registry:
             groups[d["entity"]] = registry
-        models = set(re.findall(r"\bH[0-9][A-Z0-9]{3,5}\b", d["model"].upper()))
-        if len(models) != 1 or not isinstance(identifiers, list):
+        models = set(re.findall(r"\bH[0-9][A-Z0-9]{3,5}\b", d["model"].upper().replace("_", " ")))
+        if len(models) > 1 or not isinstance(identifiers, list):
             continue
-        sku = models.pop()
         ids = [v[1] for v in identifiers if isinstance(v, list) and len(v) == 2 and
                v[0] in ("goveelife", "govee_light_local", "govee")]
-        matches = {key for value in ids + [serial] if (key := govee.device_key(sku, value))}
-        if len(matches) == 1:
-            d["lanKey"] = matches.pop()
+        trusted = {key for value in ids if (key := govee.controller_id(value))}
+        identities = (trusted | {govee.controller_id(serial)}) - {None}
+        if len(identities) != 1:
+            continue
+        identity = identities.pop()
+        if models:
+            d["lanKey"] = govee.device_key(models.pop(), identity)
+        elif trusted:
+            # Intersect opaque full-ID keys with the current LAN scan. An
+            # unqualified serial number alone is insufficient without a model.
+            d["lanCandidates"] = [govee.device_key(sku, identity)
+                                  for sku in sorted(govee.COLOR_MODELS)]
 
     # A common name alone cannot prove two lights belong to the same fixture.
     parts = {}
@@ -131,6 +139,7 @@ def attach_registry(lights, rows):
             for _, key in pairs:
                 by_key[key]["segmentOf"] = parent
                 by_key[key].pop("lanKey", None)
+                by_key[key].pop("lanCandidates", None)
 
 
 def command(source, device):

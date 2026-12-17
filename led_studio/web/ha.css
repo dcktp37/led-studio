@@ -54,10 +54,13 @@
 #advanced summary{color:var(--vio);padding:14px 0;cursor:pointer;font-weight:600}
 #advanced[open]{padding-bottom:16px}
 #autoNote{font-size:15px;line-height:1.5}
-.scanDetails{padding:0 12px 12px}
-.scanDetails summary{color:var(--vio);padding:8px 0;cursor:pointer}
-.scanDetails div{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
-.scanDetails small{display:block}
+.scanDetails{margin-bottom:22px}
+.scanRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 4px;border-bottom:1px solid var(--line);text-align:left}
+.scanRow span{min-width:0;overflow-wrap:anywhere}
+.scanRow button{flex:none;min-height:44px}
+.scanRow small,#deviceCards .device small{display:block;white-space:normal;line-height:1.4;overflow-wrap:anywhere}
+#deviceCards .device{width:100%}
+#separateLan{margin-top:10px}
 #dashboardEffects{border-block:1px solid var(--line);padding:12px 0;margin:16px 0;overflow-wrap:anywhere}
 #dashboardEffects summary{color:var(--vio);cursor:pointer;font-weight:600;line-height:2}
 #dashboardEffects input,#publishEffect{width:100%;margin-top:10px}

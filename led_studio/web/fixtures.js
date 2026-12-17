@@ -10,7 +10,31 @@ const fixtureLibrary={
   H6076:{title:'Floor lamp',kind:'bar',zones:8}
 }
 function modelCode(d){
-  return (d?.model||'').toUpperCase().match(/\bH[A-Z0-9]{4,6}\b/g)?.find(s=>fixtureLibrary[s])
+  return (d?.model||'').toUpperCase().replaceAll('_',' ').match(/\bH[A-Z0-9]{4,6}\b/g)?.find(s=>fixtureLibrary[s])
+}
+// Resolve missing registry models only against full controller IDs. A
+// second controller with the same ID but another SKU makes this ambiguous.
+function resolveControllers(){
+  for(const d of directory){
+    if(!d.lanCandidates)continue
+    const matches=lanLights.filter(l=>d.lanCandidates.includes(l.entity))
+    if(matches.length===1)d.lanKey=matches[0].entity
+    else delete d.lanKey
+  }
+}
+function exactModel(d){
+  return modelCode(lookup(d?.lanKey))||modelCode(d)
+}
+// A duplicate HA entity may have no model. Only suggest geometry when
+// its name AND entity stem match a single identified sibling. Never use
+// this hint for routing, including when several lights share a model.
+function siblingController(d){
+  if(!d||d.mode!=='rgb'||d.model?.trim()||d.lanCandidates||d.lanKey||d.segmentOf||d.segments||localKey(d.entity)||!d.name)return
+  const stem=key=>key.replace(/_\d+$/,'')
+  const siblings=directory.filter(h=>h!==d&&h.mode==='rgb'&&h.name===d.name&&stem(h.entity)===stem(d.entity))
+  if(siblings.length!==1)return
+  const lan=lookup(siblings[0].lanKey)
+  if(lan&&modelCode(lan))return lan
 }
 function suggestedKind(d){
   return fixtureLibrary[modelCode(d)]?.kind||(d?.segments?'strip':null)
@@ -23,14 +47,16 @@ function knownRoute(d){
   return localKey(d?.entity)?d.entity:d?.lanKey&&lookup(d.lanKey)?d.lanKey:null
 }
 function fixtureDescription(d){
-  const model=modelCode(d)
+  const model=exactModel(d)
   const path=knownRoute(d)?'Govee LAN':actualSegments(d)?actualSegments(d).length+' linked zones':'Home Assistant'
+  const hint=modelCode(siblingController(d))
+  if(hint)return fixtureLibrary[hint].title+' (suggested) · '+path
   return model?fixtureLibrary[model].title+' · '+model+' · '+path:capability(d)+' · '+path
 }
 function setupSummary(id){
   const p=profileFor(id),key=routed(id),local=localKey(key)
-  const model=modelCode(lookup(key))||p.sku||modelCode(lookup(bindings[id]))
-  const form=model?fixtureLibrary[model].title+' · '+model:shapeLabels[p.kind]
+  const model=exactModel(lookup(key))||p.sku||modelCode(lookup(bindings[id]))
+  const form=model?fixtureLibrary[model].title+' · '+model:p.suggestedSku?shapeLabels[p.kind]+' (suggested)':shapeLabels[p.kind]
   const route=local?(lookup(key)?'Govee LAN':'LAN offline'):p.zoneLinks?'Home Assistant · '+p.zoneLinks.length+' outputs':'Home Assistant · one color'
   return form+' · '+route
 }
@@ -73,9 +99,10 @@ function autoProfile(id,d){
   }
   const local=localKey(routed(id))
   const item=lookup(p.lan)||d
-  const sku=modelCode(item)||p.sku
-  if(sku)p.sku=sku
-  const spec=fixtureLibrary[sku]
+  const sku=exactModel(item)||p.sku
+  if(sku){p.sku=sku;delete p.suggestedSku}
+  const hint=!sku&&modelCode(siblingController(d))
+  const spec=fixtureLibrary[sku||hint]
   const parts=local?null:actualSegments(d)
   // Existing custom paths and explicit output maps take precedence.
   const simple=p.kind==='point'&&!p.leds&&p.zones===1
@@ -84,6 +111,7 @@ function autoProfile(id,d){
       p.kind=spec?.kind||'strip'
       p.zones=parts?.length||spec.zones
       p.automatic=true
+      if(hint)p.suggestedSku=hint
     }
   }
   if(parts&&!p.manualOutput&&!p.zoneLinks&&p.sampleZone==null&&p.zones===parts.length){
@@ -94,6 +122,7 @@ function autoProfile(id,d){
   useProfile(id,p)
 }
 function reconcileFixtures(){
+  resolveControllers()
   const before=JSON.stringify(profiles)
   for(const [id,key] of Object.entries(bindings))autoProfile(+id,lookup(key)||lookup(routed(id)))
   if(before!==JSON.stringify(profiles)){
