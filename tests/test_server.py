@@ -51,6 +51,30 @@ class AppTest(unittest.TestCase):
         self.assertTrue(lights[1]["available"])
         self.assertEqual(self.core.calls, [])
 
+    def test_network_sources(self):
+        cases = [
+            ("mqtt", "zigbee2mqtt_private", False, "Zigbee · Zigbee2MQTT"),
+            ("mqtt", "private", False, "MQTT"),
+            ("zha", "private", False, "Zigbee · ZHA"),
+            ("zwave_js", "private", False, "Z-Wave JS"),
+            ("matter", "private", False, "Matter"),
+            ("light_ble", "private", False, "Bluetooth"),
+            ("other", "private", True, "Bluetooth"),
+            ("wled", "private", False, "WLED"),
+            ("other", "private", False, "Home Assistant"),
+            ("template", "private", False, None),
+        ]
+        for domain, identifier, ble, expected in cases:
+            with self.subTest(domain=domain):
+                self.core.models = [["light.wall", "Color strip", "", "private-id",
+                                     [[domain, identifier]], "", domain, "Example", ble],
+                                    ["light.desk", "", "", "", [], "", domain, "", False]]
+                lights = {d["entity"]: d for d in self.app.lights(include_models=True)}
+                self.assertEqual(lights["light.wall"].get("source"), expected)
+                self.assertNotIn("source", lights["light.desk"])
+                self.assertNotIn("private", json.dumps(lights))
+                self.assertFalse(self.core.calls)
+
     def test_optional_models(self):
         self.core.models = [["light.wall", "Outdoor Wall Light", "H7075"],
                             ["light.porch", "Excluded", ""], [None, 42, {}]]

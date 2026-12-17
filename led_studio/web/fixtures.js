@@ -36,8 +36,16 @@ function siblingController(d){
   const lan=lookup(siblings[0].lanKey)
   if(lan&&modelCode(lan))return lan
 }
+function inferredShape(d){
+  if(!d)return
+  const model=d.model||''
+  const kind=/\btv (?:backlight|lightstrip)/i.test(model)?'tv4':
+    d.segments||/lightstrip|\bstrip\b|led tape|neon rope/i.test(model)?'strip':
+    /floor lamp|light bar/i.test(model)?'bar':null
+  if(kind)return {kind,zones:1}
+}
 function suggestedKind(d){
-  return fixtureLibrary[modelCode(d)]?.kind||(d?.segments?'strip':null)
+  return (fixtureLibrary[modelCode(d)]||inferredShape(d))?.kind||null
 }
 function actualSegments(d){
   if(modelCode(d)==='H7075'&&d?.segments?.length!==3)return null
@@ -50,7 +58,7 @@ function fixtureDescription(d){
   const id=Object.keys(bindings).find(k=>bindings[k]===d.entity)
   if(id!=null&&profiles[id])return setupSummary(id)
   const model=exactModel(d)
-  const path=knownRoute(d)?'Govee LAN':actualSegments(d)?actualSegments(d).length+' linked zones':'Home Assistant'
+  const path=knownRoute(d)?'Govee LAN':actualSegments(d)?actualSegments(d).length+' linked zones':d.source||'Home Assistant'
   const hint=modelCode(siblingController(d))
   if(hint)return fixtureLibrary[hint].title+' (suggested) · '+path
   return model?fixtureLibrary[model].title+' · '+model+' · '+path:capability(d)+' · '+path
@@ -59,7 +67,8 @@ function setupSummary(id){
   const p=profileFor(id),key=routed(id),local=localKey(key)
   const model=exactModel(lookup(key))||p.sku||modelCode(lookup(bindings[id]))
   const form=model?fixtureLibrary[model].title+' · '+model:p.suggestedSku?shapeLabels[p.kind]+' (suggested)':shapeLabels[p.kind]
-  const route=local?(lookup(key)?'Govee LAN':'LAN offline'):p.zoneLinks?'Home Assistant · '+p.zoneLinks.length+' outputs':'Home Assistant · one color'
+  const source=lookup(key)?.source||'Home Assistant'
+  const route=local?(lookup(key)?'Govee LAN':'LAN offline'):source+' · '+(p.zoneLinks?p.zoneLinks.length+' outputs':p.mode==='rgb'?'one color':modeNames[p.mode])
   return form+' · '+route
 }
 // Preserve existing bindings, including disconnected controllers. Never assign
@@ -114,7 +123,7 @@ function autoProfile(id,d){
   const sku=exactModel(item)||p.sku
   if(sku){p.sku=sku;delete p.suggestedSku}
   const hint=!sku&&modelCode(siblingController(d))
-  const spec=fixtureLibrary[sku||hint]
+  const spec=fixtureLibrary[sku||hint]||inferredShape(d)
   const parts=local?null:actualSegments(d)
   // Existing custom paths and explicit output maps take precedence.
   const simple=p.kind==='point'&&!p.leds&&p.zones===1

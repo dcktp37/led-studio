@@ -28,22 +28,24 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     # Fresh preview-only install, with the same count as a multi-integration home.
     http.studio.preview = True
     page.goto("http://127.0.0.1:%d/" % http.server_port)
-    page.wait_for_selector("#saved:has-text('31 color · 24 available · 0 linked here')")
+    page.wait_for_selector("#saved:has-text('0 scanned · 31 manual · 0 linked here')")
     assert page.is_visible("#linkFirst") and not page.is_visible("#stream")
     assert page.locator("#members .member").count()==0
     assert page.locator("#haLights").bounding_box()["height"] < 50
     page.click("nav button:text('Devices')")
-    page.wait_for_selector("#foundList:has-text('light.wall')")
-    assert page.locator(".foundDevice").count()==31
-    assert "Color · XY" in page.inner_text("#foundList")
-    assert "light.lamp" not in page.inner_text("#foundList")
-    page.check("#managerWhite")
-    assert page.locator(".foundDevice").count()==33
-    assert "light.porch" not in page.inner_text("#foundList")
-    assert "light.lamp" in page.inner_text("#foundList")
-    page.uncheck("#managerWhite")
+    page.click("#manualPicker")
+    page.wait_for_selector("#rows:has-text('light.wall')")
+    assert page.locator(".haLight").count()==31
+    assert "Color · XY" in page.inner_text("#rows")
+    assert "light.lamp" not in page.inner_text("#rows")
+    page.check("#pickerWhite")
+    assert page.locator(".haLight").count()==33
+    assert "light.porch" not in page.inner_text("#rows")
+    assert "light.lamp" in page.inner_text("#rows")
+    page.uncheck("#pickerWhite")
     assert page.locator("#deviceCards article").count()==0
-    page.locator(".foundDevice").filter(has_text='light.wall').click()
+    page.locator(".haLight").filter(has_text='light.wall').locator("input").check()
+    page.click("#addSelected")
     page.wait_for_selector("#saved:has-text('1 linked here')")
     assert page.is_hidden("#stream") and not ha.calls
     page.click("#inspector .shapeAction")
@@ -115,9 +117,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto("http://127.0.0.1:%d/" % http.server_port)
     page.click("#linkFirst")
-    page.fill("#findLight","H7075")
-    page.check("#rows input")
-    page.click("#addSelected")
+    page.locator(".scanRow").filter(has_text="H7075").locator(".mapView").click()
     page.wait_for_selector("#inspector:has-text('Separate outputs')")
     page.click('#canvasDirection')
     page.click("#inspector .shapeAction")
@@ -152,6 +152,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto("http://127.0.0.1:%d/" % http.server_port)
     page.click("#linkFirst")
+    page.click("#manualPicker")
     page.fill("#findLight", "light.wall")
     assert page.locator(".haLight").count()==1
     page.check("#rows input")
@@ -196,10 +197,11 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.set_default_timeout(5000)
     page.goto("http://127.0.0.1:%d/" % http.server_port)
-    page.wait_for_selector("#saved:has-text('31 color')")
+    page.wait_for_selector("#saved:has-text('31 manual')")
     page.wait_for_selector("#linkFirst")
     assert page.locator("#members .member").count()==0
     page.click("#linkFirst")
+    page.click("#manualPicker")
     assert page.locator(".haLight").count()==31
     page.check("#pickerWhite")
     assert page.locator(".haLight").count()==33
@@ -217,7 +219,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.click("#saveForm .primary")
     page.wait_for_selector("#toast:has-text('Scene saved')")
     page.reload()
-    page.wait_for_selector("#saved:has-text('31 color')")
+    page.wait_for_selector("#saved:has-text('31 manual')")
     page.wait_for_selector("#members:has-text('Fixture & <wall>')")
     assert not ha.calls
     page.click("#applyNow")
@@ -258,10 +260,12 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     before = len(ha.calls)
     with patch.object(s.govee, 'discover', return_value={KEY: LIGHT}), patch.object(s.govee, 'transmit') as send:
         page.reload()
-        page.wait_for_selector("#saved:has-text('31 color')")
+        page.wait_for_selector("#saved:has-text('1 scanned · 30 manual')")
         page.click("nav button:text('Devices')")
         page.wait_for_selector("#deviceCards:has-text('Govee LAN')")
-        assert page.locator("#foundList:has-text('Govee H7075')").count()==0
+        page.click("#manualPicker")
+        assert "light.wall" not in page.inner_text("#rows")
+        page.click("#modal .icon")
         page.locator("#deviceCards button:has-text('Configure')").first.click()
         assert not page.locator("#advanced").evaluate("(d)=>d.open")
         assert page.input_value("#source")==KEY
@@ -311,14 +315,20 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     ha.states[1]['attributes']['friendly_name'] = 'Side fixture'
     http.studio = s.Studio(path/'scan',ha)
     http.studio.preview = False
-    with patch.object(s.govee, 'discover', return_value=scanned), patch.object(s.govee, 'transmit') as send:
+    with patch.object(s.govee, 'discover', return_value={}) as discover, patch.object(s.govee, 'transmit') as send:
         page.reload()
-        page.wait_for_selector("#saved:has-text('6 color')")
+        page.wait_for_selector("#saved:has-text('6 manual')")
         page.click("#haLights")
+        page.click("#manualPicker")
         for entity in ('strip','front','side'):
             page.locator('#rows label').filter(has=page.get_by_text('light.'+entity, exact=True)).locator('input').check()
         page.click('#addSelected')
         page.wait_for_function("!dirty && !saving")
+        discover.return_value=scanned
+        page.click("#haLights")
+        page.wait_for_selector(".discoveryBar:has-text('4 found')")
+        page.wait_for_function("!dirty && !saving")
+        page.click("nav button:text('Studio')")
         page.click("#stream")
         assert "Home Assistant · light.strip" in page.inner_text("#rateList")
         assert "H61E0" in page.inner_text(".reviewRoute")
@@ -394,6 +404,44 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         assert page.is_hidden("#stopDetails")
         assert not ha.calls and send.call_count>=3
         assert all(c.args[0]=="10.0.0.1" for c in send.call_args_list)
+    # One scan across local controllers and paired HA lights. Only unscanned
+    # entities belong in the fallback picker, including unavailable devices.
+    ha = FakeCore()
+    ha.models = []
+    for name, domain, model in [('tape','mqtt','RGB LED strip'), ('spot','zha','Color bulb'),
+                               ('door','zwave_js','RGB'), ('bar','led_ble','Light bar'),
+                               ('desk_rgb','matter','Color bulb')]:
+        ha.states.append(row(name, "rgb", "off"))
+        ha.models.append(['light.'+name, model, '', name, [[domain,'zigbee2mqtt_test']],
+                          '', domain, 'Example', False])
+    http.studio = s.Studio(path/'mixed',ha)
+    with patch.object(s.govee,'discover',return_value={KEY:LIGHT}), patch.object(s.govee,'transmit') as send:
+        page.reload()
+        page.wait_for_selector("#saved:has-text('6 scanned · 2 manual')")
+        page.click("#haLights")
+        page.wait_for_selector(".discoveryBar:has-text('6 found')")
+        cards = page.locator("#deviceCards .scanRow")
+        assert cards.count()==6
+        for label in ('Govee LAN','Zigbee2MQTT','ZHA','Z-Wave JS','Bluetooth','Matter'):
+            assert cards.filter(has_text=label).count()==1, label
+        assert cards.filter(has_text="HA reports off").count()==5
+        page.fill('#scanSearch', 'zigbee2mqtt')
+        assert page.locator('.scanRow:visible').count()==1
+        page.locator('.scanRow:visible [data-kind=strip]').click()
+        page.wait_for_function("page==='Studio' && routed(selected)==='light.tape' && !dirty && !saving")
+        page.click("nav button:text('Devices')")
+        page.click("#manualPicker")
+        assert page.locator('#rows input').count()==2
+        assert 'light.wall' in page.inner_text('#rows') and 'light.missing' in page.inner_text('#rows')
+        assert page.locator('#rows input:disabled').count()==1
+        page.locator('#rows input:enabled').check()
+        page.click('#addSelected')
+        page.wait_for_function("state.lights.length===2 && !dirty && !saving")
+        page.reload()
+        page.wait_for_selector("#saved:has-text('2 linked here')")
+        assert page.evaluate("state.lights[0].kind==='strip' && state.lights[0].zones===1")
+        assert not ha.calls
+        send.assert_not_called()
     assert not errors, errors
     browser.close()
     http.shutdown()

@@ -6,13 +6,10 @@
 #linkIntro strong{font-size:22px;letter-spacing:-.5px}
 #introHint{font-size:14px;line-height:1.45;color:#c0bfcc;max-width:290px}
 #linkFirst{padding-inline:24px}
-#oldExamples,.foundDevice{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#oldExamples{display:flex;align-items:center;justify-content:space-between;gap:10px}
 #oldExamples{margin-top:12px;padding:6px 14px;background:var(--soft);font-size:14px;border-radius:12px}
-#foundList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:10px;margin:12px 0}
-.foundDevice{text-align:left;background:var(--layer);border:1px solid var(--line);border-radius:14px;padding:14px;min-width:0}
-.foundDevice b{color:var(--vio);font-weight:550}
-.foundDevice span,.haLight span{min-width:0;overflow-wrap:anywhere}
-.foundDevice small,.haLight small{display:block;white-space:normal}
+.haLight span{min-width:0;overflow-wrap:anywhere}
+.haLight small{display:block;white-space:normal}
 #rows{overscroll-behavior:contain}
 #rateList small{white-space:normal}
 
@@ -85,3 +82,7 @@
 #lastRun{width:100%;margin-top:8px;font-size:14px;min-height:44px}
 #stopStream{flex:none}
 #rateList .reviewRoute{margin-bottom:10px;padding:10px}
+
+#scanSearch{width:100%;min-width:0;margin:12px 0 0;font-size:16px}
+#manualPicker{margin:6px 0 12px}
+#deviceCards .scanRow[hidden]{display:none}

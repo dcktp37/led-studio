@@ -34,11 +34,20 @@ For TV sync, an automation can select **Manual** on the dashboard light before e
 
 Direct Home Assistant light commands addressed to the exact original entity can also interrupt playback. Use the companion light for reliable handoff. Vendor apps, wall switches, group and area commands can bypass detection. Restarting Core or reloading the integration resets control to **Follow room**. Saved effects remain available. Stop room playback before reloading Core or changing routes. Active independent effects do not restart automatically.
 
+## Scan lights
+
+Tap **Scan lights** or **Devices → Refresh**. Select a preview to place that light or reopen it in Studio. Search appears when the scan has more than four results. Scanning and adding do not turn lights on.
+
+- **Govee LAN** shows controllers that answered the local scan. Verified matches use one tile. If a known Govee controller misses a scan, check power and LAN Control. A saved LAN route stays assigned until you change it.
+- **Via HA** includes available light entities linked to devices in the Home Assistant registry. Sources include Zigbee via ZHA or Zigbee2MQTT with MQTT discovery, Z-Wave JS, Bluetooth integrations, Matter, Hue, ESPHome and WLED. Generic MQTT entries use the MQTT label unless a Zigbee2MQTT identifier is present. Home Assistant reports the last known state, which may be stale. Pair devices in their usual integration first. LED Studio does not pair radios or poll arbitrary network devices.
+- **Choose manually** lists other compatible Home Assistant entities. Use it for lights without registry metadata or when registry access fails. Unavailable entries cannot be added. The manual count includes those entries. Unchecking a manual light removes it from this layout. To remove a scanned light, select it in Studio and tap the trash button.
+- A model description can suggest a strip or bar. A single HA color entity still receives one color unless separate controls are mapped. Integrations without a shared hardware ID may show separate entries for the same fixture. Choose one.
+
 ## Govee over the local network
 
 1. In Govee Home, open the light’s settings and enable **LAN Control** if available. Put the light and Home Assistant on the same trusted local network. Give other lighting controllers a break during the test.
-2. Open **Add lights**. Discovery checks Home Assistant and Govee LAN together, even in preview. Select the fixture once. Matched lights use the Home Assistant name and local controller. Existing lights with an exact match are updated in place. No output is sent during discovery.
-3. Open **Devices → Govee LAN** and tap **Refresh** after enabling LAN Control. Each controller that replied gets a selectable preview. Tap its name or diagram to place the light in Studio or select it in the current layout. **Configure** edits a saved device. Selecting a preview sends no commands. The diagram illustrates the fixture shape. **On at scan**, **Off at scan** and **Power unknown** describe the power reported during discovery. A device can answer while its LEDs are off.
+2. Open **Scan lights**. Discovery checks Home Assistant and Govee LAN together, even in preview. Select the fixture once. Matched lights use the Home Assistant name and local controller. Existing lights with an exact match are updated in place. No output is sent during discovery.
+3. Open **Devices → Light scan** and tap **Refresh** after enabling LAN Control. Each controller that replied gets a selectable preview. Tap its name or diagram to place the light in Studio or select it in the current layout. **Configure** edits a saved device. Selecting a preview sends no commands. The diagram illustrates the fixture shape. **On at scan**, **Off at scan** and **Power unknown** describe the power reported during discovery. A device can answer while its LEDs are off.
 
    **Saved outside this scan** keeps Govee fixtures with no confirmed LAN match, including lights disconnected at a wall switch. Missing a reply alone cannot establish the power state. Refresh after power returns. Previously saved layouts and scene membership are preserved.
 4. If two Home Assistant entries share a name and entity stem and only one has a verified Govee match, the other can inherit a suggested shape. Choose **Review** and check the address and controller suffix in Govee Home. **Use LAN** keeps the saved fixture and changes its control path across scenes. **Add separately** creates another fixture. Close the dialog to leave the route unchanged. If the device ID is unavailable, the LAN result stays separate. Add that local fixture once, or use **Configure → Advanced settings → Control path** to pair it after verifying its identity. Avoid adding an additional copy of the same light.
@@ -57,7 +66,7 @@ Protocol references include [Govee LAN Control](https://app-h5.govee.com/user-ma
 ## First test
 
 1. Start the app and select **Open web UI**. The first screen shows how many color lights were found and available, plus the total linked to this layout. Discovery sends no light commands.
-2. Select **Add lights** on the empty canvas or use **Devices → Other Home Assistant lights**. Pick one color light you can see and select **Update layout**. If a fixture appears through several integrations, select only one. Avoid adding both a group and its members.
+2. Select **Scan lights** on the empty canvas and tap one color light you can see. For a missing light, use **Choose manually** and select **Update layout**. If a fixture appears through several integrations, select only one. Avoid adding both a group and its members.
 3. Known models get a profile automatically. Drag the light into place. Use **Advanced settings** to change its shape, optional LED count or wiring direction. A TV backlight can wrap three or four sides. Each numbered zone samples its own position. A single Home Assistant entity receives one color at a time.
 4. In **Studio**, drag the fixture, choose a palette, lower the brightness and save a scene. Reopen it under **Scenes**. Photos stay in the browser where you chose them. The app shares layouts and scenes across sessions, so edit in one window at a time.
 5. When ready to send commands, open the app's **Configuration** tab, disable `preview_only`, save, restart and reopen the UI. Select **Apply frame**, review the captured targets, then confirm. **Play on lights** appears when output is enabled and a linked light is in the layout. A zero level turns the light off. For on/off lights, any positive level turns them on at their normal level. Re-enable preview and restart to block further output.
@@ -105,7 +114,7 @@ A model match describes geometry only. It does not grant independent hardware ac
 
 ## Which lights appear?
 
-**Add lights** and **Devices** initially show color-capable lights. Each entry shows its supported formats. LED Studio checks the `supported_color_modes` attribute on Home Assistant light entities for RGB, RGBW, RGBWW, HS or XY. A light can be switched off or set to warm white and still qualify.
+**Scan lights** and **Devices** initially show color-capable lights. Each entry shows its supported formats. LED Studio checks the `supported_color_modes` attribute on Home Assistant light entities for RGB, RGBW, RGBWW, HS or XY. A light can be switched off or set to warm white and still qualify.
 
 Select **Include tunable whites and dimmers** for other adjustable lights. This filter is shared between the two views until you reload. Power-only lights, switches and entities without recognized modes stay out of discovery. If a color fixture is missing, check what its integration exposes in Home Assistant and refresh discovery. The discovery log counts color lights, power-only lights and lights with unknown capabilities.
 
@@ -115,7 +124,7 @@ Filtering never removes a fixture from a saved scene. Existing power-only links 
 
 An untouched sample room from older versions opens on the empty canvas. Edited layouts and saved scenes are preserved. **Remove samples** clears legacy placeholders from the current layout. It leaves your linked and custom devices in place. Use Undo if needed.
 
-The **Virtual** tray lets you design fixtures without hardware. Virtual devices never receive commands. Use **Manage lights** to add real lights. The canvas play button controls the preview.
+The **Virtual** tray lets you design fixtures without hardware. Virtual devices never receive commands. Use **Scan lights** to add real lights. The canvas play button controls the preview.
 
 ## Background playback
 

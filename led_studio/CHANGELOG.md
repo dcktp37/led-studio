@@ -1,3 +1,11 @@
+## 0.2.0-alpha.4
+
+- **Scan lights** combines live Govee LAN replies with available lights registered through Home Assistant. Tap a preview to place a light. Scanning and adding leave physical lights unchanged.
+- See each source and distinguish power reported by Home Assistant from a LAN reply. Search larger scans by name, network or model.
+- **Choose manually** lists compatible Home Assistant entities missing from the scan. Unavailable entries stay disabled for new links.
+- Recognize common strip, TV backlight and light bar model descriptions without guessing additional outputs.
+- Update the LED Studio app only. The optional dashboard integration is unchanged.
+
 ## 0.2.0-alpha.3
 
 - Tap a Govee LAN preview to add that controller to your layout or select it in Studio. Every scan result gets one tile. Choosing a tile leaves physical lights unchanged.

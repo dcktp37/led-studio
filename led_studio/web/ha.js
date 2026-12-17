@@ -44,8 +44,8 @@ function filterControl(id){
   return '<label class="otherModes"><input type="checkbox" id="'+id+'" '+(includeWhite?'checked':'')+'>Include tunable whites and dimmers</label>'
 }
 function countLights(){
-  const shown=fixtureList().filter(visibleLight)
-  connection=shown.length+(includeWhite?' found':' color')+' · '+shown.filter(d=>d.available).length+' available'
+  const {entries,manual}=scanInventory()
+  connection=entries.filter(e=>e.lan||visibleLight(e.device)).length+' scanned · '+manual.filter(visibleLight).length+' manual'
 }
 function setWhiteFilter(enabled){
   includeWhite=enabled
@@ -61,15 +61,15 @@ function updateStatus(){
   const empty=!state.lights.length&&!state.photo
   const status=conflict?'Save conflict':dirty?'Pending save':saving?'Saving…':connection
   elem('saved').textContent=status+' · '+linked+' linked here'
-  elem('haLights').textContent=linked?'Manage lights':'Add lights'
+  elem('haLights').textContent=page==='Devices'?'Back to Studio':'Scan lights'
   elem('haLights').disabled=!ready
   elem('linkIntro').hidden=!empty
   elem('introHint').textContent=!ready?'Finding lights…':found.length?
-    (found.some(visibleLight)?'Choose lights and drag them into place. Known models are set up automatically.':'No color lights detected. Open Add lights to include tunable whites and dimmers.'):
+    (found.some(visibleLight)?'Choose lights and drag them into place. Known models are set up automatically.':'No color lights detected. Open Scan lights to include tunable whites and dimmers.'):
     connection==='Offline'?'Discovery failed. Check Logs, then try again.':'No compatible lights found. Switch-only lights are hidden.'
-  elem('linkFirst').textContent=found.length?'Add lights':'Refresh discovery'
+  elem('linkFirst').textContent='Scan lights'
   elem('linkFirst').disabled=!ready
-  elem('linkFirst').onclick=found.length?imports:()=>scan(true)
+  elem('linkFirst').onclick=imports
   elem('oldExamples').hidden=!state.lights.some(l=>isDemo(l.id))
   elem('applyNow').hidden=page!=='Studio'||(!linked&&!workspace.preview)
   elem('applyNow').textContent=busy?'Applying…':workspace.preview?'Preview only · Setup':'Apply frame'
@@ -115,7 +115,7 @@ async function scan(refresh=false){
   const [home,lan]=await Promise.allSettled([api('lights'),api('govee',{refresh:refresh===true})])
   directory=home.value||[]
   lanLights=lan.value||[]
-  lanMessage=lan.reason?.message||(lanLights.length?'':'No LAN replies. Check LAN Control in Govee Home.')
+  lanMessage=lan.reason?.message||''
   lanScanning=false
   reconcileFixtures()
   countLights()
@@ -129,17 +129,18 @@ function removeExamples(){
     state.group='My layout'
   })
 }
-function addDiscovered(index){
-  const device=fixtureList()[index]
-  if(device?.available&&visibleLight(device))updateLayout([{device,checked:true}])
-}
 function imports(){
-  if(lanScanning)return toast('Finding lights…')
   if(!workspace)return location.reload()
-  const devices=fixtureList()
+  if(page==='Devices')return go('Studio')
+  go('Devices')
+  scan(true)
+}
+function manualPicker(){
+  if(lanScanning)return toast('Finding lights…')
+  const devices=scanInventory().manual
   const active=new Set(state.lights.map(l=>bindings[l.id]))
   const checked=new Set(active)
-  modal('Add lights','<p>Choose the lights for this layout. Matched Govee lights use LAN automatically.</p><button class="bare" id="rescan">Refresh discovery</button>'+filterControl('pickerWhite')+'<input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">Update layout</button></div>')
+  modal('Choose manually','<p>Home Assistant entities missing from the scan. Choose only one route per physical light. Unavailable entities cannot be added.</p><button class="bare" id="rescan">Refresh discovery</button>'+filterControl('pickerWhite')+'<input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">Update layout</button></div>')
   const list=elem('rows')
   function drawChoices(){
     const query=(elem('findLight').value||'').trim().toLowerCase()
@@ -147,7 +148,7 @@ function imports(){
       if(!visibleLight(d)||!(d.name+' '+d.entity+' '+(d.model||'')+' '+fixtureDescription(d)).toLowerCase().includes(query))return ''
       const selected=checked.has(d.entity)
       return '<label class="haLight"><input type="checkbox" value="'+i+'" '+(selected?'checked':d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+esc(fixtureDescription(d))+' · '+(!d.available?'Unavailable':d.on==null?'Found':d.on?'On':'Off')+'</small></span></label>'
-    }).join('')||'<p>'+(query?'No matching lights.':devices.length?'No color lights found. Try including tunable whites and dimmers.':'No compatible lights found. Switch-only lights are hidden.')+'</p>'
+    }).join('')||'<p>'+(query?'No matching lights.':devices.length?'No color lights found. Try including tunable whites and dimmers.':'No other compatible Home Assistant entities.')+'</p>'
     list.scrollTop=0
   }
   list.onchange=e=>{
@@ -159,7 +160,7 @@ function imports(){
   const toggle=elem('pickerWhite')
   if(toggle)toggle.onchange=()=>{setWhiteFilter(toggle.checked);drawChoices()}
   drawChoices()
-  elem('rescan').onclick=async()=>{closeModal();await scan(true);imports()}
+  elem('rescan').onclick=()=>{closeModal();scan(true)}
   elem('addSelected').onclick=()=>{
     const changes=devices.filter(d=>checked.has(d.entity)!==active.has(d.entity))
     updateLayout(changes.map(device=>({device,checked:checked.has(device.entity)})))

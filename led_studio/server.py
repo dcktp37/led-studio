@@ -20,7 +20,7 @@ if __package__:
 else:
     import govee
 
-VERSION = "0.2.0-alpha.3"
+VERSION = "0.2.0-alpha.4"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")
@@ -90,6 +90,48 @@ def parse_light(row):
                 on=row.get("state") == "on", minK=min(low, high), maxK=max(low, high))
 
 
+REGISTRY_TEMPLATE = """{% set ns = namespace(rows=[]) %}
+{% for s in states.light %}
+{% set ce = config_entry_id(s.entity_id) %}
+{% set links = device_attr(s.entity_id,'connections') or [] %}
+{% set ns.rows = ns.rows + [[s.entity_id,device_attr(s.entity_id,'model') or '',
+                              device_attr(s.entity_id,'model_id') or '',
+                              device_id(s.entity_id) or '',
+                              (device_attr(s.entity_id,'identifiers') or []) | list,
+                              device_attr(s.entity_id,'serial_number') or '',
+                              config_entry_attr(ce,'domain') if ce else '',
+                              device_attr(s.entity_id,'manufacturer') or '',
+                              links | map('first') | select('eq','bluetooth') | list | count > 0]] %}
+{% endfor %}{{ ns.rows | to_json }}"""
+
+# Names describe the reporting integration. A registry entry is not a
+# live radio probe. Never send registry IDs or connection addresses to JS.
+SOURCES = {
+    "zha": "Zigbee · ZHA", "zwave_js": "Z-Wave JS", "zwave": "Z-Wave",
+    "matter": "Matter", "wled": "WLED", "hue": "Hue", "esphome": "ESPHome",
+    "shelly": "Shelly", "mqtt": "MQTT", "hubitat": "Hubitat",
+    "bluetooth": "Bluetooth", "led_ble": "Bluetooth", "switchbot": "SwitchBot",
+    "goveelife": "GoveeLife", "govee": "Govee", "govee_light_local": "Govee Local",
+    "lifx": "LIFX", "tuya": "Tuya", "nanoleaf": "Nanoleaf", "wiz": "WiZ",
+}
+
+
+def registry_source(domain, identifiers, bluetooth):
+    pairs = [(p[0], p[1]) for p in identifiers if isinstance(p, list) and len(p) == 2
+             and all(isinstance(v, str) for v in p)] if isinstance(identifiers, list) else []
+    if not isinstance(domain, str) or not domain:
+        domains = {key for key, _ in pairs if key in SOURCES}
+        domain = domains.pop() if len(domains) == 1 else ""
+    if domain in ("group", "template", "led_studio", "demo", "switch_as_x"):
+        return None
+    if domain == "mqtt" and any(k == "mqtt" and v.lower().startswith("zigbee2mqtt_")
+                                for k, v in pairs):
+        return "Zigbee · Zigbee2MQTT"
+    if bluetooth is True or domain.endswith("_ble"):
+        return "Bluetooth"
+    return SOURCES.get(domain, "Home Assistant")
+
+
 def attach_registry(lights, rows):
     """Enrich the UI directory. Never export raw registry IDs or serial numbers."""
     by_key = {d["entity"]: d for d in lights}
@@ -101,11 +143,20 @@ def attach_registry(lights, rows):
         if d is None:
             continue
         d["model"] = " ".join(dict.fromkeys(v for v in row[1:3] + [d["model"]] if v))[:128]
-        if len(row) != 6 or d["mode"] != "rgb":
+        if len(row) not in (6, 9):
             continue
-        registry, identifiers, serial = row[3:]
+        registry, identifiers, serial = row[3:6]
         if isinstance(registry, str) and registry:
-            groups[d["entity"]] = registry
+            domain, manufacturer, bluetooth = row[6:] if len(row) == 9 else ("", "", False)
+            source = registry_source(domain, identifiers, bluetooth)
+            if source:
+                d["source"] = source
+                if isinstance(manufacturer, str) and manufacturer:
+                    d["manufacturer"] = manufacturer[:80]
+            if d["mode"] == "rgb":
+                groups[d["entity"]] = registry
+        if d["mode"] != "rgb":
+            continue
         models = set(re.findall(r"\bH[0-9][A-Z0-9]{3,5}\b", d["model"].upper().replace("_", " ")))
         if len(models) > 1 or not isinstance(identifiers, list):
             continue
@@ -471,23 +522,19 @@ class Studio:
     def attach_models(self, lights):
         # One fixed, read-only query per UI scan. No user input enters Jinja.
         # Some installations restrict template access. Color discovery still works.
-        query = """{% set ns = namespace(rows=[]) %}
-        {% for s in states.light %}
-        {% set ns.rows = ns.rows + [[s.entity_id,device_attr(s.entity_id,'model') or '',
-                                      device_attr(s.entity_id,'model_id') or '',
-                                      device_id(s.entity_id) or '',
-                                      (device_attr(s.entity_id,'identifiers') or []) | list,
-                                      device_attr(s.entity_id,'serial_number') or '']] %}
-        {% endfor %}{{ ns.rows | to_json }}"""
         try:
-            rows = self.ha("template", {"template": query})
+            rows = self.ha("template", {"template": REGISTRY_TEMPLATE})
         except Problem as err:
             event(logging.DEBUG, "model_lookup_unavailable", reason=err.msg)
             return
         if not isinstance(rows, list):
             return
         attach_registry(lights, rows)
-        event(logging.INFO, "registry_profiles",
+        sources = {}
+        for d in lights:
+            if d.get("source") and d["available"]:
+                sources[d["source"]] = sources.get(d["source"], 0) + 1
+        event(logging.INFO, "registry_profiles", sources=sources,
               identities=sum("lanKey" in d for d in lights),
               segmented=sum("segments" in d for d in lights))
 

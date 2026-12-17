@@ -1,8 +1,8 @@
 # LED Studio
 
-A touch-friendly Home Assistant app for arranging lights on a shared canvas. Select **Add lights** to choose discovered lights, then place them on a blank grid or room photo. Drag fixtures into position, design a palette, preview motion and run an animated scene on selected local or Home Assistant lights after you close the editor.
+A touch-friendly Home Assistant app for arranging lights on a shared canvas. Select **Scan lights** to choose discovered lights, then place them on a blank grid or room photo. Drag fixtures into position, design a palette, preview motion and run an animated scene on selected local or Home Assistant lights after you close the editor.
 
-**0.2.0-alpha.3** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
+**0.2.0-alpha.4** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
 
 [![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdcktp37%2Fled-studio)
 
@@ -25,7 +25,7 @@ With preview disabled, save a motion scene to add its effects to configured scen
 
 ## Current scope
 
-- Choose a light in **Add lights**. LED Studio matches Govee controllers by model and full identifier, prefers LAN and applies known shapes. Tap a preview in **Devices → Govee LAN** to add a detected controller or select it in Studio. Each tile represents one reply to the latest scan. Find saved Govee profiles without a confirmed match in **Saved outside this scan**. Choose **Review** to check a possible duplicate before pairing. Standard LAN supports whole-light color, brightness and power. Experimental DreamView streams 2–64 spatial samples on compatible firmware. A LAN reply alone cannot establish zone support. Home Assistant routes, including Matter, are manual alternatives.
+- Choose a light in **Scan lights**. LED Studio matches Govee controllers by model and full identifier, prefers LAN and applies known shapes. Tap a preview in **Devices → Light scan** to add a detected controller or select it in Studio. Each Govee LAN tile represents one reply to the latest scan. Other tiles show available devices reported by Home Assistant. Use **Choose manually** for compatible entities missing from the scan. Find saved Govee profiles without a confirmed match in **Saved outside this scan**. Choose **Review** to check a possible duplicate before pairing. Standard LAN supports whole-light color, brightness and power. Experimental DreamView streams 2–64 spatial samples on compatible firmware. A LAN reply alone cannot establish zone support. Home Assistant provides control for other registered lights.
 - Discover color lights by their reported capabilities. Optionally include tunable whites and dimmers. Switch-only entities stay out of discovery.
 - Choose a bulb, strip, bar, three-band wall light or TV outline. Each zone samples the shared canvas. Send a blend, follow one sample, or assign a separate Home Assistant color entity per zone.
 - Save layouts, device profiles and scenes in the app. Photos stay in the browser.

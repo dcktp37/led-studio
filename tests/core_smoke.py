@@ -1,11 +1,17 @@
 """Run inside the official HA container with an isolated configuration and a fake bulb."""
 import asyncio
 import logging
+import json
+import sys
 from pathlib import Path
 import tempfile
 import shutil
 
 from homeassistant import bootstrap, loader
+from homeassistant.helpers.template import Template
+
+sys.path.insert(0, str(Path.cwd()))
+from led_studio.server import REGISTRY_TEMPLATE
 from homeassistant.core import HomeAssistant
 from homeassistant.components.light import LightEntity, ColorMode
 from homeassistant.setup import async_setup_component
@@ -57,6 +63,9 @@ async def smoke(root):
     await hass.async_block_till_done()
     entity, = [state.entity_id for state in hass.states.async_all("light")
                if state.attributes.get("led_studio_source") == source]
+    rendered = Template(REGISTRY_TEMPLATE, hass).async_render(parse_result=False)
+    profiles = {row[0]:row for row in json.loads(rendered)}
+    assert len(profiles[source]) == 9 and profiles[entity][6] == "led_studio", profiles
     from custom_components.led_studio import DOMAIN
     cycle = {"name":"Rainbow","interval_ms":1000,"period_ms":8000,
              "frames":[[i,0,30] for i in range(256)],"level":70}
