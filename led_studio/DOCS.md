@@ -1,5 +1,39 @@
 # LED Studio
 
+## Dashboard effects and manual control
+
+The optional companion integration uses the same GitHub repository. The app can still run without HACS. Back up first and update the installed app in place. The app slug, database and existing layout keys are unchanged.
+
+1. In **HACS → ⋮ → Custom repositories**, add `https://github.com/dcktp37/led-studio` as **Integration**. Download **LED Studio** from the default branch and restart Home Assistant Core.
+2. In **Settings → Devices & services → Add integration**, choose **LED Studio**. Select one original local RGB light. Repeat for each light that needs dashboard effects. Avoid groups, cloud routes and multiple integrations controlling the same bulb.
+3. Add the new light ending in **· LED Studio** to your dashboard. The original entity keeps its ID, existing automations and native effects. The editor hides the extra dashboard light and links to the original.
+4. Open the updated app, refresh discovery and add the original light to your layout. For physical testing, disable `preview_only` in the app configuration and restart the app. Choose **Rainbow → Save**. Leave **Scene devices only** selected. Saving publishes the effect without turning on the bulb.
+5. Open the new light's **Effects** list and choose the saved **Studio · …** effect. Pick warm white on a bulb that supports color temperature to take manual control. Otherwise pick a solid color. Choose **Manual** or turn it off to stop the effect.
+6. To test room handoff, select **Follow room**, then start **Play on lights** in the app with two local lights at one second each. Change just one dashboard light. Open the playback banner to see its status, or use **Release** and **Resume**. The light rejoins at the current frame on its next update. No running room means no color command.
+
+### Which lights get an effect?
+
+- **Scene devices only** is the default. It publishes to available, configured RGB lights that are on in this layout and following the animation. Each receives its own samples from the canvas.
+- **All compatible dashboard lights** and **Selected devices** can also include lights outside the scene. Extra lights sample the center. **Keep in Studio only** skips publication.
+- Only motion palettes on whole-light Home Assistant routes qualify. Direct LAN and separately mapped fixtures keep their existing playback paths. Use one integration per physical light. Refresh after changing routes. A device that was unavailable at save time needs another save.
+- The companion stores up to 32 independent effects per light. Saving the same name replaces that effect on the selected lights the next time it plays. Removing a Studio scene or changing its target list leaves previous dashboard copies intact. Use the **LED Studio → Remove a dashboard effect** action with the original entity ID and full effect name to remove a copy.
+- **Play on lights → Save a dashboard effect** also publishes to a single configured light using the selected update interval. Publishing never starts a run. The individual effect runs in Home Assistant Core, independently of the app's room player. Stop it on the dashboard. The app's Stop button and preview setting apply only to the app.
+
+### Rejoin rules for room playback
+
+**Save → Playback and rejoin rules** sets the global default, this scene's rule and individual exceptions. **Devices → Configure** sets a shared device default. The most specific setting wins in this order.
+
+1. Individual device in this scene
+2. Device default
+3. Scene default
+4. Global default, initially **Until I choose Follow room**
+
+Changes take effect on the next room run. A manual color or brightness change can hold until you choose Follow room, for 15, 30 or 60 minutes, until off then on, until a different saved scene starts, or until the next frame. Another adjustment resets the timer. Switching off holds the light off. A deliberate **Manual** release or independent effect takes priority until you choose **Follow room** or **Resume**. A timer only releases a light into a running room. It never starts an old scene.
+
+For TV sync, an automation can select **Manual** on the dashboard light before enabling the TV's own sync mode, then select **Follow room** after disabling sync. The companion does not start Govee camera sync or monitor media players. Direct LAN and DreamView streams bypass the dashboard control.
+
+Direct Home Assistant light commands addressed to the exact original entity can also interrupt playback. Use the companion light for reliable handoff. Vendor apps, wall switches, group and area commands can bypass detection. Restarting Core or reloading the integration resets control to **Follow room**. Saved effects remain available. Stop room playback before reloading Core or changing routes. Active independent effects do not restart automatically.
+
 ## Govee over the local network
 
 1. In Govee Home, open the light’s settings and enable **LAN Control** if available. Put the light and Home Assistant on the same trusted local network. Give other lighting controllers a break during the test.
@@ -103,4 +137,4 @@ Use the WLED shelf to import a preset backup or connect directly from the browse
 - If an update fails for one light, check its state and integration in Home Assistant. The response lists rejected and unavailable entities. Other lights can still change.
 - A save conflict means another session updated the shared workspace. Reload to get the latest version. Uncommitted edits in this tab will be lost.
 
-The app uses Supervisor Ingress and the Home Assistant API. It reads states for discovery and requests only light power, color, brightness, transitions and effects. The Supervisor credential stays on the server. Saved app data lives in `/data/studio.sqlite`. Make a backup before uninstalling.
+The app uses Supervisor Ingress and the Home Assistant API. It reads states for discovery and requests light power, color, brightness, transitions and effects. For managed lights it calls the companion to save effects and coordinate room frames. The Supervisor credential stays on the server. Saved app data lives in `/data/studio.sqlite`. Make a backup before uninstalling.

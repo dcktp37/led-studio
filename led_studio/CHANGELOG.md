@@ -1,3 +1,11 @@
+## 0.2.0-alpha.1
+
+- Add an optional dashboard light with an Effects menu. Add this same repository to HACS as an Integration, download LED Studio, restart Core and select a local RGB light in Devices & services.
+- Save animated effects to scene devices by default, or choose all compatible dashboard lights, specific lights or Studio only. Saving leaves the physical lights unchanged.
+- Give a dashboard light independent control. Choose Follow room to rejoin the current frame. Configure manual, timer, power cycle, scene change or next-frame rules.
+- View independent lights and their timer status from the playback banner. Release or resume a managed light while the rest of the room continues.
+- Existing layouts and bindings stay in place. Dashboard handoff applies to the Home Assistant route. Direct Govee LAN and DreamView streams remain separate.
+
 ## 0.1.0-alpha.9
 
 - Keep the selected light name and output summary readable on phones. Let editing buttons and direction controls wrap below them.

@@ -91,6 +91,7 @@ class Controller:
             if self.closed:
                 return
             self._stop(MANUAL)
+            self.held_rule = "manual"
             try:
                 if cycle is not None:
                     started = self.clock()

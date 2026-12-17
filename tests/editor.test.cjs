@@ -148,7 +148,36 @@ function editor(){
   assert.equal(saved.target.entity,'light.wall')
   assert.deepEqual(saved.target.frames,JSON.parse(JSON.stringify(cycle.targets[0].frames)))
   assert.equal(app.run('running.active'),false)
-  app.run("delete directory[0].dashboard;closeModal()")
+  app.run(`directory.push({entity:'light.bath',name:'Bath',mode:'rgb',dashboard:'light.bath_dashboard',available:true})
+    directory.push({entity:'light.unmanaged',mode:'rgb',available:true})
+    directory.push({entity:'light.missing',mode:'rgb',available:false,dashboard:'light.other'})
+    saveDialog()`)
+  assert.equal(app.run("dashboardChoices().length"),2)
+  app.get('scope').value='scene'
+  app.get('effectRate').value='1000'
+  app.get('sceneRule').value='30'
+  app.get('globalRule').value='15'
+  app.get('rule0').value=''
+  const sceneCopies=app.run("dashboardCopies(dashboardChoices())")
+  assert.equal(sceneCopies.length,1)
+  assert.equal(sceneCopies[0].target.entity,'light.wall')
+  assert.equal(app.run("roomRule(state.lights[0])"),'30')
+  app.run("profiles[state.lights[0].id].rejoin='power'")
+  assert.equal(app.run("roomRule(state.lights[0])"),'power')
+  app.get('rule0').value='next'
+  app.get('scope').value='all'
+  assert.equal(app.run("dashboardCopies(dashboardChoices()).length"),2)
+  assert.equal(app.run("roomRule(state.lights[0])"),'next')
+  app.get('scope').value='selected'
+  app.get('publishTo0').checked=false
+  app.get('publishTo1').checked=true
+  const extra=app.run("dashboardCopies(dashboardChoices())")
+  assert.equal(extra.length,1)
+  assert.equal(extra[0].target.entity,'light.bath')
+  assert.equal(extra[0].target.frames.length,256)
+  app.get('scope').value='none'
+  assert.equal(app.run("dashboardCopies(dashboardChoices()).length"),0)
+  app.run("directory.splice(1);delete directory[0].dashboard;closeModal()")
   app.run("state.native={id:1,name:'<example>'};transport()")
   assert.match(app.get('transport').innerHTML,/&lt;example&gt;/)
   // Compare real output packets against exact field samples, not the fixture's name.

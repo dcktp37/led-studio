@@ -298,6 +298,7 @@ class Playback:
                                 latency_ms=None, state="playing")
                       for key, (interval, _) in tracks.items()}
         for key, row in self.stats.items():
+            row["managed"] = key in self.managed
             row["route"] = ("DreamView" if local_key(key) and "bands" in tracks[key][1][0] else
                             "Govee LAN" if local_key(key) else "Home Assistant")
 
@@ -549,20 +550,22 @@ class Studio:
                 if self.player:
                     self.player.cancel.set()
                 return self.playback_status()
-        if action == "resume":
+        if action in ("resume", "release"):
             key = body.get("entity")
             with self.applying:
                 player = self.player
+                expected = "overridden" if action == "resume" else "playing"
                 if (self.preview or not player or not isinstance(key, str)
                         or key not in player.dashboard or player.cancel.is_set()
-                        or not any(row["entity"] == key and row["state"] == "overridden"
+                        or not any(row["entity"] == key and row["state"] == expected
                                    for row in player.status()["tracks"])):
-                    raise Problem(409, "Choose an independent dashboard light in the current run")
-                self.ha("services/light/turn_on", {"entity_id": player.dashboard[key], "effect": "Follow room"})
-                event(logging.INFO, "resume_requested", entity=key)
+                    raise Problem(409, "Dashboard playback changed. Refresh and try again.")
+                effect = "Follow room" if action == "resume" else "Manual"
+                self.ha("services/light/turn_on", {"entity_id": player.dashboard[key], "effect": effect})
+                event(logging.INFO, "handoff_requested", entity=key, effect=effect)
                 return player.status()
         if action != "start":
-            raise Problem(400, "Expected start, resume or stop")
+            raise Problem(400, "Expected start, release, resume or stop")
         if self.preview:
             raise Problem(403, "Preview only is enabled in app configuration")
         if not self.applying.acquire(False):

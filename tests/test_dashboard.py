@@ -159,6 +159,21 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(self.ha.calls, [("services/light/turn_off",
                                        {"entity_id": "light.shower_dashboard"})])
 
+    def test_explicit_handoff_is_scoped_to_active_mirror(self):
+        devices = self.app.targets_for([track()])
+        self.app.preview = False
+        self.app.player = s.Playback(self.ha, *s.compile_tracks(request(track()), devices), devices=devices)
+        with self.assertRaises(s.Problem):
+            self.app.playback({"action": "release", "entity": "light.lamp"})
+        self.app.playback({"action": "release", "entity": "light.wall"})
+        self.assertEqual(self.ha.calls[-1][1], {"entity_id":"light.shower_dashboard","effect":"Manual"})
+        self.app.player.stats["light.wall"]["state"] = "overridden"
+        self.app.playback({"action": "resume", "entity": "light.wall"})
+        self.assertEqual(self.ha.calls[-1][1]["effect"], "Follow room")
+        self.app.playback({"action":"stop"})
+        with self.assertRaises(s.Problem):
+            self.app.playback({"action":"resume","entity":"light.wall"})
+
     def test_room_held_then_resumes_current_phase(self):
         from unittest.mock import patch
         clock = [0]

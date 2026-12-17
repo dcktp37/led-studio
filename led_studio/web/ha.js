@@ -248,12 +248,16 @@ function renderPlayback(){
   if(box){
     box.textContent=playbackSummary()
     const buttons=elem('resumeLights')
-    buttons.innerHTML=running.tracks.map((t,i)=>t.state==='overridden'?
-      '<button class="secondary full" data-track="'+i+'">Resume '+esc(lookup(t.entity)?.name||t.entity)+'</button>':'').join('')
+    buttons.innerHTML=running.tracks.map((t,i)=>{
+      if(!t.managed||!['playing','overridden'].includes(t.state)||running.stopping)return ''
+      const label=t.state==='overridden'?'Resume ':'Release '
+      return '<button class="secondary full" data-track="'+i+'">'+label+esc(lookup(t.entity)?.name||t.entity)+'</button>'
+    }).join('')
     buttons.querySelectorAll('button').forEach(b=>b.onclick=async()=>{
       b.disabled=true
       const track=running.tracks[+b.dataset.track]
-      if(await checkPlayback({action:'resume',entity:track.entity}))toast('Following the next room frame')
+      const action=track.state==='overridden'?'resume':'release'
+      if(await checkPlayback({action,entity:track.entity}))toast(action==='resume'?'Following the next room frame':'Released to manual control')
     })
   }
 }
@@ -265,7 +269,7 @@ function playbackSummary(){
     t.hz+' updates/s · '+(t.latency_ms===null?'Waiting':t.latency_ms+(localKey(t.entity)?' ms last send':' ms last response'))).join('\n\n')
 }
 function showPlayback(){
-  modal('Playback details','<p>Rates count Home Assistant acceptances or local sends. Govee UDP delivery is unconfirmed. Stop ends updates and requests release of DreamView.</p><div id="resumeLights"></div><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="danger" onclick="closeModal();stopPlayback()">Stop playback</button></div>')
+  modal('Playback details','<p>Release lets one dashboard light run independently until you resume it. Status updates on its next frame. Rates count Home Assistant acceptances or local sends. Govee UDP delivery is unconfirmed. Stop ends updates and requests release of DreamView.</p><div id="resumeLights"></div><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="danger" onclick="closeModal();stopPlayback()">Stop playback</button></div>')
   renderPlayback()
 }
 function scheduleStatus(){
@@ -333,7 +337,7 @@ function playbackDialog(){
       l.color||l.k?'Fixed color · choose Follow palette':''
     if(!reason)t.mode=d.mode
     return '<label class="rateRow"><span>'+esc(label(l))+(t.zone==null?'':' · Zone '+(t.zone+1))+'<small>'+esc(localKey(entity)?setupSummary(l.id):routeName(entity))+'</small><small>'+
-      (reason||((d.mode==='white'?'White':'Color')+(d.transition?' · Smooth transitions':'')))+'</small></span>'+
+      (reason||((d.mode==='white'?'White':'Color')+(d.transition?' · Smooth transitions':'')+(d.dashboard?' · '+rejoinLabels[roomRule(l)]:'')))+'</small></span>'+
       (reason?'':'<select id="rate'+index+'" aria-label="Update interval for '+esc(entity)+'">'+
         choices.map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select>')+'</label>'
   }).join('')

@@ -30,10 +30,11 @@ async def async_setup(hass, config):
     )
 
     async def frame(call):
-        accepted = await lookup(call).room_frame(call.data["params"], call.context)
-        ctrl = lookup(call).controller
-        return {"accepted": accepted, "mode": ctrl.mode, "remaining": ctrl.remaining(),
-                "rule": ctrl.held_rule if not accepted and ctrl.mode == "Manual" else None}
+        light = lookup(call)
+        accepted = await light.room_frame(call.data["params"], call.context)
+        ctrl = light.controller
+        return {"accepted": accepted, "mode": "Off" if ctrl.powered_off else ctrl.mode, "remaining": ctrl.remaining(),
+                "rule": ctrl.held_rule if not accepted and not ctrl.powered_off and ctrl.mode == "Manual" else None}
 
     for name, handler, key, response in (
         ("publish_effect", publish, "cycle", SupportsResponse.NONE),
