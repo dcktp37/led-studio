@@ -262,7 +262,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.click("nav button:text('Devices')")
         page.wait_for_selector("#deviceCards:has-text('Govee LAN')")
         assert page.locator("#foundList:has-text('Govee H7075')").count()==0
-        page.locator("#deviceCards .mapView").first.click()
+        page.locator("#deviceCards button:has-text('Configure')").first.click()
         assert not page.locator("#advanced").evaluate("(d)=>d.open")
         assert page.input_value("#source")==KEY
         assert page.input_value("#kind") == "wall"
@@ -299,12 +299,16 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
                                       ('tv','H6167'), ('roof','H707C')], 1):
         ip, serial = f"10.0.0.{i}", f"12345678000{i}"
         reply = s.govee.parse_reply(s.govee.packet("scan", sku=model, ip=ip, device=serial), ip)[1]
+        if i<=2:
+            reply["on"] = i==1
         scanned[reply["entity"]] = reply
         ha.states.append(row(name, "rgb"))
         ha.models.append(["light."+name, "", "" if i==1 else model, name, [["goveelife",serial]], ""])
     ha.states.extend([row('strip','rgb'),row('front','rgb')])
     ha.states[0]['attributes']['friendly_name'] = ha.states[-2]['attributes']['friendly_name'] = 'Test strip'
-    ha.models.append(['light.front', 'H7075', ''])
+    ha.models.append(['light.front', 'H7075', '', 'front', [['goveelife','123456780005']], ''])
+    ha.states[-1]['attributes']['friendly_name'] = 'Front fixture'
+    ha.states[1]['attributes']['friendly_name'] = 'Side fixture'
     http.studio = s.Studio(path/'scan',ha)
     http.studio.preview = False
     with patch.object(s.govee, 'discover', return_value=scanned), patch.object(s.govee, 'transmit') as send:
@@ -322,8 +326,29 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.click("nav button:text('Devices')")
         page.click("#scanLan")
         page.wait_for_selector(".discoveryBar:has-text('4 found')")
-        assert page.locator("#deviceCards article").count() == 3
+        assert page.locator("#deviceCards article").count() == 4
         assert page.locator(".scanRow:visible").count() == 4
+        assert page.locator("#deviceCards .mapView").count()==4
+        assert "Front fixture" not in page.inner_text("#deviceCards")
+        assert "Side fixture" in page.inner_text("#deviceCards")
+        assert "Front fixture" in page.text_content("#outsideScan")
+        assert not page.locator("#outsideScan").evaluate("el=>el.open")
+        assert page.locator(".scanRow .power").all_text_contents()==["On at scan","Off at scan","Power unknown","Power unknown"]
+        assert page.locator(".scanRow .mapView").evaluate_all("els=>els.map(e=>e.dataset.kind)")==["strip","wall","tv4","strip"]
+        # A second H7075 joins and leaves while HA keeps reporting it on.
+        front=s.govee.parse_reply(s.govee.packet("scan",sku="H7075",ip="10.0.0.5",device="123456780005"),"10.0.0.5")[1]
+        scanned[front["entity"]]=front
+        page.click("#scanLan")
+        page.wait_for_selector(".discoveryBar:has-text('5 found')")
+        assert page.locator("#deviceCards article").count()==5
+        assert "10.0.0.5" in page.locator(".scanRow").filter(has_text="Front fixture").inner_text()
+        assert "10.0.0.2" in page.locator(".scanRow").filter(has_text="Side fixture").inner_text()
+        del scanned[front["entity"]]
+        page.click("#scanLan")
+        page.wait_for_selector(".discoveryBar:has-text('4 found')")
+        assert "Front fixture" not in page.inner_text("#deviceCards")
+        assert "Front fixture" in page.text_content("#outsideScan")
+        assert page.evaluate("state.lights.length")==3
         for width in (320,390):
             page.set_viewport_size({"width":width, "height":844})
             assert page.locator(".scanRow").evaluate_all("rows=>rows.every(r=>r.scrollWidth<=r.clientWidth+1)")
@@ -338,15 +363,20 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         assert json.loads(send.call_args.args[1])["msg"]["data"]["color"] == dict(r=0,g=0,b=255)
         send.reset_mock()
         page.click("#modal .icon")
-        strip_row.get_by_text("Review").click()
+        strip_row.locator(".mapView").click()
         page.click("#pairLan")
+        page.wait_for_function("page==='Studio' && routed(selected)===lanLights[0].entity")
         page.wait_for_function("!dirty && !saving")
         page.reload()
         page.wait_for_selector("#saved:has-text('3 linked here')")
         page.click("nav button:text('Devices')")
         assert 'M1 strip · H61E0 · Govee LAN' in strip_card.inner_text()
-        assert page.locator("#deviceCards article").count() == 3
-        page.locator(".scanRow").filter(has_text="H6167").get_by_text("Add").click()
+        assert page.locator("#deviceCards article").count() == 4
+        strip_card.locator(".mapView").click()
+        page.wait_for_function("page==='Studio' && routed(selected)===lanLights[0].entity")
+        assert page.evaluate("state.lights.length")==3
+        page.click("nav button:text('Devices')")
+        page.locator(".scanRow").filter(has_text="H6167").locator(".mapView").click()
         page.wait_for_selector("#saved:has-text('4 linked here')")
         assert page.evaluate("state.lights.at(-1).kind==='tv4'")
         assert not ha.calls

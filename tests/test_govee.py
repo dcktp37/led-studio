@@ -82,6 +82,11 @@ class LocalTest(unittest.TestCase):
         self.assertIsNone(registry("aaa", [0,2]))
         self.assertIsNone(registry(["","",""], [0,1]))
 
+    def test_only_report_known_power(self):
+        for value, expected in [(1,True), (0,False), ("0",None), (None,None)]:
+            data = g.packet("devStatus", color=dict(r=1,g=2,b=3), onOff=value)
+            self.assertEqual(g.parse_reply(data, IP), ("status",expected))
+
     def test_parse(self):
         self.assertEqual(LIGHT['name'], 'Govee H7075 · 0102')
         self.assertTrue(KEY.startswith("govee."))

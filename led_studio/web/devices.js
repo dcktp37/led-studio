@@ -102,11 +102,11 @@ function scanEntry(lan,devices){
   })
   return {device,review:aliases.length===1?aliases[0]:undefined}
 }
-function scanAction(i){
+function scanAction(i,placeAfter=false){
   const lan=lanLights[i]
   if(lanScanning||!lan)return
   const {saved,device,review}=scanEntry(lan,fixtureList())
-  if(saved!=null)return deviceInfo(saved)
+  if(saved!=null)return openDevice(saved)
   const add=()=>updateLayout([{device,checked:true}])
   if(review==null)return add()
   const p=profiles[review]
@@ -124,6 +124,7 @@ function scanAction(i){
     prepareLayout()
     workspaceStore.setItem('deviceProfilesV1',JSON.stringify(profiles))
     countLights();persist();storeLayout();flushWorkspace();closeModal();render()
+    if(placeAfter)openDevice(review)
     toast('Paired with '+lan.model+' over LAN')
   }
 }
@@ -150,36 +151,72 @@ function testLan(i){
     finally{busy=false;updateStatus()}
   }
 }
-function discoveryPanel(devices){
-  const rows=lanLights.map((lan,i)=>{
-    const {saved,device,review}=scanEntry(lan,devices)
-    const spec=fixtureLibrary[modelCode(lan)]
-    const name=saved!=null?profileFor(saved).name:device===lan?spec?.title||'Govee light':device.name
-    const form=spec?shapeLabels[spec.kind]+' · ':''
-    const status=saved!=null?(routed(saved)!==lan.entity?'Saved via HA':state.lights.some(l=>l.id===saved)?'In layout':'Saved'):review!=null?'Possible duplicate':'Available'
-    const action=saved!=null?'Configure':review!=null?'Review':'Add'
-    return '<div class="scanRow"><span><b>'+esc(name)+'</b><small>'+esc(form+lan.model+' · '+status)+'</small>'+
-      '<small>'+esc(lan.ip+' · '+lan.name.split(' · ').pop())+'</small></span>'+
-      '<div class="scanActions"><button class="bare" onclick="scanAction('+i+')">'+action+'</button>'+
-      (workspace.preview?'':'<button class="bare lanTest" onclick="testLan('+i+')">Test</button>')+'</div></div>'
-  })
-  const status=lanScanning?'Finding lights…':lanMessage||rows.length+' found on this scan'
+function placementLabel(id){
+  return state.lights.some(l=>l.id===id)?'Show in Studio':'Add to layout'
+}
+function scanCard({lan,device,saved,review},i){
+  const spec=fixtureLibrary[modelCode(lan)]
+  const name=saved!=null?profileFor(saved).name:device===lan?spec?.title||'Govee light':device.name
+  // Unsaved previews use the controller model. Only a confirmed binding
+  // contributes custom geometry. Rendering a scan never creates a fixture.
+  const p=saved!=null?profileFor(saved):{kind:spec?.kind||'point',zones:spec?.zones||1}
+  const power=lan.on==null?'Power unknown':lan.on?'On at scan':'Off at scan'
+  const path=saved!=null&&routed(saved)!==lan.entity?'Saved via Home Assistant':'Govee LAN'
+  const info=[spec?.title,lan.model,path].filter(Boolean).join(' · ')
+  const action=review!=null?'Review':saved!=null?placementLabel(saved):'Add to layout'
+  const map=p.kind==='point'?'Single color':p.kind==='wall'?'3 bands':p.zones+' zones'
+  return '<article class="card scanRow">'+
+    '<button class="scanPick" aria-label="'+esc(action+' · '+name)+'" onclick="scanAction('+i+',true)">'+
+      '<span class="scanTitle"><strong>'+esc(name)+'</strong><small class="power">'+power+'</small></span>'+
+      '<small>'+esc(info)+'</small><small>'+esc(lan.ip+' · '+lan.name.split(' · ').pop())+'</small>'+
+      '<span class="mapView" data-kind="'+esc(p.kind)+'">'+diagram(p,{icon:'Lights'})+'</span>'+
+      '<small>Shape preview · '+esc(map)+(review!=null?' · Possible duplicate':'')+'</small></button>'+
+    '<div class="scanActions">'+
+      (workspace.preview?'':'<button class="bare lanTest" onclick="testLan('+i+')" '+(running.active||busy||starting?'disabled':'')+'>Test</button>')+
+      (saved!=null?'<button class="bare" onclick="deviceInfo('+saved+')">Configure</button>':'')+
+      '<button class="secondary" onclick="scanAction('+i+',true)">'+action+'</button></div></article>'
+}
+function discoveryPanel(entries){
+  const status=lanScanning?'Finding lights…':lanMessage||entries.length+' found on this scan'
   return '<div class="discoveryBar"><div><b>Govee LAN</b><small role="status">'+esc(status)+'</small></div>'+
-    '<button id="scanLan" class="secondary" onclick="scan()" '+(lanScanning?'disabled':'')+'>Refresh</button></div>'+
-    (rows.length&&!lanScanning?'<div class="scanDetails">'+rows.join('')+'</div>':'')
+    '<button id="scanLan" class="secondary" onclick="scan(true)" '+(lanScanning?'disabled':'')+'>Refresh</button></div>'+
+    (entries.length&&!lanScanning?'<p class="scanHint">Tap a preview to select a light. Diagram colors show its shape.</p>'+
+      '<div class="deviceGrid" id="deviceCards">'+entries.map(scanCard).join('')+'</div>':'')
+}
+function savedCard(d){
+  const p=profileFor(d.id)
+  return '<article class="card"><button class="device" onclick="deviceInfo('+d.id+')"><span class="orb" style="--c:#c4acff">'+icon(d.icon)+'</span><span><strong>'+esc(d.name)+'</strong><small>'+esc(bindings[d.id]?setupSummary(d.id):'Virtual')+'</small></span></button><button class="mapView" aria-label="Configure '+esc(d.name)+'" onclick="deviceInfo('+d.id+')">'+diagram(p,d)+'</button><div class="line"><small>'+ (p.kind==='point'?modeNames[d.mode]:profileSummary(p))+'</small><button class="bare" onclick="deviceInfo('+d.id+')">Configure</button></div><button class="secondary full" onclick="openDevice('+d.id+')">'+placementLabel(d.id)+'</button></article>'
+}
+function savedPanel(entries){
+  const present=new Set(entries.map(e=>e.saved))
+  const possible=new Set(entries.map(e=>e.review))
+  const outside=[],other=[]
+  for(const d of myDevices()){
+    if(present.has(d.id))continue
+    const home=lookup(bindings[d.id])
+    if(localKey(routed(d.id))||home?.lanKey||modelCode(home)||profiles[d.id]?.sku||possible.has(d.id)){
+      const status=possible.has(d.id)?'Possible match · Review above':'No confirmed LAN match'
+      outside.push('<div class="savedRow"><strong>'+esc(d.name)+'</strong><small>'+status+'</small>'+
+        '<small>'+esc(setupSummary(d.id))+'</small><div class="scanActions">'+
+        '<button class="bare" onclick="deviceInfo('+d.id+')">Configure</button>'+
+        '<button class="secondary" onclick="openDevice('+d.id+')">'+placementLabel(d.id)+'</button></div></div>')
+    }else other.push(d)
+  }
+  return (outside.length?'<details id="outsideScan"><summary>Saved outside this scan · '+outside.length+'</summary>'+
+    '<small>These profiles remain in your scenes. Check power and refresh to find a missing controller.</small>'+outside.join('')+'</details>':'')+
+    (other.length?'<h2>Saved Home Assistant and virtual lights</h2><div class="deviceGrid" id="savedCards">'+other.map(savedCard).join('')+'</div>':'')
 }
 function manager(){
-const devices=fixtureList(),saved=myDevices()
-const unlinked=devices.map((d,i)=>({d,i})).filter(({d})=>visibleLight(d)&&!knownRoute(d)&&!Object.values(bindings).includes(d.entity))
-const found=unlinked.map(({d,i})=>'<button class="foundDevice" onclick="addDiscovered('+i+')" '+(d.available&&!lanScanning?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(fixtureDescription(d))+'</small><small>'+esc(localKey(d.entity)?d.ip:d.entity)+'</small></span><b>'+(d.available?'Add':'Unavailable')+'</b></button>').join('')
-
-$('other').innerHTML='<div class="line title"><h1>Devices</h1><button class="primary" onclick="deviceInfo(null)">'+icon('plus')+'Virtual device</button></div><p>Add a light to place it. Known models get their shape and controls automatically.</p>'+discoveryPanel(devices)+'<div id="deviceCards">'+(saved.length?'<h2>Saved devices · '+saved.length+'</h2>':'')+saved.sort((a,b)=>Number(!!bindings[b.id])-Number(!!bindings[a.id])).map(d=>{
-let p=profileFor(d.id),present=state.lights.some(l=>l.id===d.id)
-return '<article class="card"><button class="device" onclick="deviceInfo('+d.id+')"><span class="orb" style="--c:#c4acff">'+icon(d.icon)+'</span><span><strong>'+esc(d.name)+'</strong><small>'+esc(bindings[d.id]?setupSummary(d.id):'Virtual')+'</small></span></button><button class="mapView" aria-label="Configure '+esc(d.name)+'" onclick="deviceInfo('+d.id+')">'+diagram(p,d)+'</button><div class="line"><small>'+ (p.kind==='point'?modeNames[d.mode]:profileSummary(p))+'</small><button class="bare" onclick="deviceInfo('+d.id+')">Configure</button></div><button class="secondary full" onclick="openDevice('+d.id+')">'+(present?'Show in Studio':'Add to layout')+'</button></article>'}).join('')+'</div>'+
- '<div class="line"><h2>Other Home Assistant lights</h2></div>'+filterControl('managerWhite')+
- '<div id="foundList">'+(found||'<p>'+(!fixtureList().length?'No compatible lights found. Switch-only lights are hidden.':!fixtureList().some(visibleLight)?'No color lights found. Try including tunable whites and dimmers.':'No additional lights to show.')+'</p>')+'</div>'
-const toggle=$('managerWhite')
-if(toggle)toggle.onchange=()=>setWhiteFilter(toggle.checked)
+  const devices=fixtureList()
+  const entries=lanLights.map(lan=>({lan,...scanEntry(lan,devices)}))
+  const unlinked=devices.map((d,i)=>({d,i})).filter(({d})=>visibleLight(d)&&!knownRoute(d)&&!Object.values(bindings).includes(d.entity))
+  const found=unlinked.map(({d,i})=>'<button class="foundDevice" onclick="addDiscovered('+i+')" '+(d.available&&!lanScanning?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(fixtureDescription(d))+'</small><small>'+esc(d.entity)+'</small></span><b>'+(d.available?'Add':'Unavailable')+'</b></button>').join('')
+  $('other').innerHTML='<div class="line title"><h1>Devices</h1><button class="primary" onclick="deviceInfo(null)">'+icon('plus')+'Virtual device</button></div>'+
+    discoveryPanel(entries)+(lanScanning?'':savedPanel(entries))+
+    '<div class="line"><h2>Other Home Assistant lights</h2></div>'+filterControl('managerWhite')+
+    '<div id="foundList">'+(found||'<p>'+(!devices.length?'No compatible lights found. Switch-only lights are hidden.':!devices.some(visibleLight)?'No color lights found. Try including tunable whites and dimmers.':'No additional lights to show.')+'</p>')+'</div>'
+  const toggle=$('managerWhite')
+  if(toggle)toggle.onchange=()=>setWhiteFilter(toggle.checked)
 }
 function openDevice(id){closeModal();if(!state.lights.some(l=>l.id===id))place(id);selected=id;activeBend=null;go('Studio')}
 const modeNames={rgb:'Color and brightness',white:'Tunable white',dim:'Dimmable',binary:'On/off'}

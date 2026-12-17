@@ -1,5 +1,5 @@
 name: LED Studio
-version: "0.2.0-alpha.2"
+version: "0.2.0-alpha.3"
 slug: led_studio
 description: Arrange lights on a shared canvas and run animated scenes in the background.
 url: https://github.com/dcktp37/led-studio

@@ -1,3 +1,10 @@
+## 0.2.0-alpha.3
+
+- Tap a Govee LAN preview to add that controller to your layout or select it in Studio. Every scan result gets one tile. Choosing a tile leaves physical lights unchanged.
+- Keep unmatched Govee profiles under **Saved outside this scan**. Saved scenes and device positions stay intact.
+- **Refresh** requests a new scan. Each tile shows the reported power at scan time or **Power unknown**. Diagram colors illustrate the fixture.
+- Update only the LED Studio app. The optional dashboard integration is unchanged.
+
 ## 0.2.0-alpha.2
 
 - Show a row for every Govee LAN scan result above the separate saved device list. Add lights directly from the scan or configure an existing device.

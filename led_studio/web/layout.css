@@ -20,12 +20,12 @@ input[type=number]{width:100%;background:#272730;padding:11px;color:white;border
 #toast{z-index:18}.danger{background:#562e3c}
 @media(max-width:1060px){.member{gap:3px}.device{gap:8px}.grip{width:17px}.device .orb{width:36px;height:38px}#tray small{display:none}}
 @media(max-width:650px){#stage{aspect-ratio:1.28;min-height:230px}.headtools{padding:4px 5px}.headtools button{padding:0 7px;font-size:13px;gap:5px}.headtools .icon{width:31px}#viewport{border-radius:16px}#inspector,#tray{padding:7px 8px;gap:6px}#inspector button,#tray button{font-size:13px;padding:0 8px;gap:5px}#inspector b{font-size:13px}#inspector{font-size:13px}#tray svg{width:16px}.expanded #stage{min-height:100px}.headtools .tools{gap:0}.headtools .zoomValue{padding:0 3px}#tray button{min-height:37px}.headtools .icon svg{width:17px}.member{gap:7px}.grip{width:22px}}
-#deviceCards{margin:18px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:15px}
-#deviceCards article{padding:14px 18px 16px;display:flex;flex-direction:column;gap:10px}
-#deviceCards article .device{padding:4px 0;width:100%}
-#deviceCards .line small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#deviceCards .line{gap:6px}
-#deviceCards .bare{white-space:nowrap}
+.deviceGrid{margin:18px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:15px}
+.deviceGrid article{padding:14px 18px 16px;display:flex;flex-direction:column;gap:10px}
+.deviceGrid article .device{padding:4px 0;width:100%}
+.deviceGrid .line small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.deviceGrid .line{gap:6px}
+.deviceGrid .bare{white-space:nowrap}
 .mapView{background:radial-gradient(#37374188 1px,transparent 1px) center/16px 16px,#111116;border-radius:12px;height:106px;width:100%;display:block;overflow:hidden;position:relative}
 .mapView svg{height:100%;width:100%;display:block;stroke:none}
 .mapView .smallSymbol{position:absolute;inset:0;display:grid;place-items:center;color:#e9e2ff;background:radial-gradient(circle,#9b66ff66,transparent 49%)}
@@ -38,7 +38,7 @@ input[type=number]{width:100%;background:#272730;padding:11px;color:white;border
 #profile .error{color:#ffb5b5;font-size:14px}
 #profile input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
 #profile .mapView text{font-size:12px;fill:#f2ebff}
-@media(max-width:650px){#deviceCards{gap:12px}#profile .actions{gap:8px}.title .primary{padding:0 12px}}
+@media(max-width:650px){.deviceGrid{gap:12px}#profile .actions{gap:8px}.title .primary{padding:0 12px}}
 .shapeHeading{margin:16px 0 8px;font-size:14px;gap:8px}
 .shapeHeading small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 #shapeGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}

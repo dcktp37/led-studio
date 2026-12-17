@@ -20,7 +20,7 @@ if __package__:
 else:
     import govee
 
-VERSION = "0.2.0-alpha.2"
+VERSION = "0.2.0-alpha.3"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")
@@ -747,7 +747,8 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/publish":
                 return self.reply(200, app.publish(payload))
             if route == "/api/govee":
-                return self.reply(200, list(app.discover_lan().values()))
+                age = 0 if payload.get("refresh") is True else 5
+                return self.reply(200, list(app.discover_lan(age=age).values()))
             if route == "/api/playback":
                 return self.reply(200, app.playback(payload))
             return self.reply(200, app.workspace(payload) if route.endswith("workspace") else app.apply(payload))

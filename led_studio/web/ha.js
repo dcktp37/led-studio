@@ -69,7 +69,7 @@ function updateStatus(){
     connection==='Offline'?'Discovery failed. Check Logs, then try again.':'No compatible lights found. Switch-only lights are hidden.'
   elem('linkFirst').textContent=found.length?'Add lights':'Refresh discovery'
   elem('linkFirst').disabled=!ready
-  elem('linkFirst').onclick=found.length?imports:scan
+  elem('linkFirst').onclick=found.length?imports:()=>scan(true)
   elem('oldExamples').hidden=!state.lights.some(l=>isDemo(l.id))
   elem('applyNow').hidden=page!=='Studio'||(!linked&&!workspace.preview)
   elem('applyNow').textContent=busy?'Applying…':workspace.preview?'Preview only · Setup':'Apply frame'
@@ -106,13 +106,13 @@ function routeName(key){
   const d=lookup(key)
   return d?d.name+' · '+d.ip:'Govee LAN · '+key.slice(-6)+' · Scan again'
 }
-async function scan(){
+async function scan(refresh=false){
   if(lanScanning)return
   lanScanning=true
   updateStatus()
   if(page==='Devices')manager()
   // Discovery is read-only, including in preview mode. Either service can work alone.
-  const [home,lan]=await Promise.allSettled([api('lights'),api('govee',{})])
+  const [home,lan]=await Promise.allSettled([api('lights'),api('govee',{refresh:refresh===true})])
   directory=home.value||[]
   lanLights=lan.value||[]
   lanMessage=lan.reason?.message||(lanLights.length?'':'No LAN replies. Check LAN Control in Govee Home.')
@@ -159,7 +159,7 @@ function imports(){
   const toggle=elem('pickerWhite')
   if(toggle)toggle.onchange=()=>{setWhiteFilter(toggle.checked);drawChoices()}
   drawChoices()
-  elem('rescan').onclick=async()=>{closeModal();await scan();imports()}
+  elem('rescan').onclick=async()=>{closeModal();await scan(true);imports()}
   elem('addSelected').onclick=()=>{
     const changes=devices.filter(d=>checked.has(d.entity)!==active.has(d.entity))
     updateLayout(changes.map(device=>({device,checked:checked.has(device.entity)})))

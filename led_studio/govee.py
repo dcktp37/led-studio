@@ -59,7 +59,8 @@ def parse_reply(raw, source):
         if msg["cmd"] == "devStatus":
             color = data.get("color")
             if isinstance(color, dict) and all(type(color.get(k)) is int for k in "rgb"):
-                return "status", bool(data.get("onOff"))
+                power = data.get("onOff")
+                return "status", bool(power) if power in (0, 1) else None
         if msg["cmd"] != "scan" or data["ip"] != source:
             return None
         serial = data["device"].replace(":", "").replace("-", "").upper()
