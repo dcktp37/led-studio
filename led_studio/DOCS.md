@@ -2,26 +2,42 @@
 
 ## Dashboard effects and manual control
 
-The optional companion integration uses the same GitHub repository. The app can still run without HACS. Back up first and update the installed app in place. The app slug, database and existing layout keys are unchanged.
+The app works on its own. Install the companion once for the **LED Studio** dashboard card, independent effects and per-light room overrides.
 
-1. In **HACS → ⋮ → Custom repositories**, add `https://github.com/dcktp37/led-studio` as **Integration**. Download **LED Studio** from the default branch and restart Home Assistant Core.
-2. In **Settings → Devices & services → Add integration**, choose **LED Studio**. Select one original local RGB light. Repeat for each light that needs dashboard effects. Avoid groups, cloud routes and multiple integrations controlling the same bulb.
-3. Add the new light ending in **· LED Studio** to your dashboard. The original entity keeps its ID, existing automations and native effects. The editor hides the extra dashboard light and links to the original.
-4. Open the updated app, refresh discovery and add the original light to your layout. For physical testing, disable `preview_only` in the app configuration and restart the app. Choose **Rainbow → Save**. Leave **Scene devices only** selected. Saving publishes the effect without turning on the bulb.
-5. Open the new light's **Effects** list and choose the saved **Studio · …** effect. Pick warm white on a bulb that supports color temperature to take manual control. Otherwise pick a solid color. Choose **Manual** or turn it off to stop the effect.
-6. To test room handoff, select **Follow room**, then start **Play on lights** in the app with two local lights at one second each. Change just one dashboard light. Open the playback banner to see its status, or use **Release** and **Resume**. The light rejoins at the current frame on its next update. No running room means no color command.
+### Upgrade from per-light setup
+
+Keep your existing integration entries and make a backup. Stop active effects, update the companion in **Settings → Marketplace** and update the app under **Settings → Apps**. Choose the latest main branch version if needed. Restart Home Assistant Core and reopen the dashboard. Your existing **· LED Studio** light still works and enables home-wide support. Its saved effects are copied to the original light's Studio library when it loads. Keep at least one setup active. Removing the last setup unloads the integration.
+
+### First setup
+
+1. On Home Assistant 2026.11 or newer open [LED Studio in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=dcktp37&repository=led-studio&category=integration) or use **Settings → Marketplace → Add from link**. Enter `https://github.com/dcktp37/led-studio`, connect GitHub if asked, and choose **Integration** if prompted. Install it. On older releases use **HACS → Custom repositories**.
+2. Confirm the setup once under **Settings → Devices & services → Add integration → LED Studio** if setup did not open automatically. The default setup creates no light entities. A second setup is optional and creates a mirror for the standard Home Assistant effects picker.
+3. Edit a dashboard and choose **Add card → LED Studio**. Leave the entity blank for a switchable card or pin an original RGB light. Refresh the browser or reopen the Companion App after installing. No separate JavaScript resource is needed. For a manual card use the following YAML.
+
+```yaml
+type: custom:led-studio-card
+```
+
+The card uses the light's existing entity ID. It shows color, brightness, white temperature when supported, native effects, and its saved Studio effects. Opening the card never turns a light on. The card can control lights even when the editor is in preview mode. State changes appear through Home Assistant. The card refreshes Studio mode and effect names every 15 seconds while visible.
+
+### Try an effect
+
+1. In the app, refresh **Scan lights** and place an original local color light. If you want physical playback and effect publication, turn off `preview_only` in the app configuration and restart the app.
+2. Choose **Rainbow → Save**. Leave **Scene devices only** selected. Saving publishes the sampled effect without starting it.
+3. Choose **Studio · …** on the card. Pick a solid color or warm white to interrupt the animation. **Follow room** rejoins the next frame of an active room scene.
+4. To test room handoff, select **Follow room** and start **Play on lights** with two local lights. Change just one on the card. Use **Release** and **Resume** in the playback banner to control handoff from the editor.
 
 ### Which lights get an effect?
 
-- **Scene devices only** is the default. It publishes to available, configured RGB lights that are on in this layout and following the animation. Each receives its own samples from the canvas.
-- **All compatible dashboard lights** and **Selected devices** can also include lights outside the scene. Extra lights sample the center. **Keep in Studio only** skips publication.
+- **Scene devices only** is the default. It publishes to available Home Assistant RGB lights that are on in this layout and following the animation. Each receives its own samples from the canvas.
+- **All compatible HA lights** and **Selected devices** can also include lights outside the scene. Extra lights sample the center. **Keep in Studio only** skips publication.
 - Only motion palettes on whole-light Home Assistant routes qualify. Direct LAN and separately mapped fixtures keep their existing playback paths. Use one integration per physical light. Refresh after changing routes. A device that was unavailable at save time needs another save.
 - The companion stores up to 32 independent effects per light. Saving the same name replaces that effect on the selected lights the next time it plays. Removing a Studio scene or changing its target list leaves previous dashboard copies intact. Use the **LED Studio → Remove a dashboard effect** action with the original entity ID and full effect name to remove a copy.
-- **Play on lights → Save a dashboard effect** also publishes to a single configured light using the selected update interval. Publishing never starts a run. The individual effect runs in Home Assistant Core, independently of the app's room player. Stop it on the dashboard. The app's Stop button and preview setting apply only to the app.
+- **Play on lights → Save a dashboard effect** also publishes to a single compatible light using the selected update interval. Publishing never starts a run. The individual effect runs in Home Assistant Core, independently of the app's room player. Stop it on the dashboard. The app's Stop button and preview setting apply only to the app.
 
 ### Rejoin rules for room playback
 
-**Save → Playback and rejoin rules** sets the global default, this scene's rule and individual exceptions. **Devices → Configure** sets a shared device default. The most specific setting wins in this order.
+**Save → Playback and rejoin rules** sets the global default, this scene's rule and individual exceptions. **Devices → Configure** sets a shared device default. The card also offers **When I change this light**. A specific card rule overrides the editor on subsequent room frames and applies to future manual adjustments. Choose **Use Studio rules** to return to this order.
 
 1. Individual device in this scene
 2. Device default
@@ -30,9 +46,9 @@ The optional companion integration uses the same GitHub repository. The app can 
 
 Changes take effect on the next room run. A manual color or brightness change can hold until you choose Follow room, for 15, 30 or 60 minutes, until off then on, until a different saved scene starts, or until the next frame. Another adjustment resets the timer. Switching off holds the light off. A deliberate **Manual** release or independent effect takes priority until you choose **Follow room** or **Resume**. A timer only releases a light into a running room. It never starts an old scene.
 
-For TV sync, an automation can select **Manual** on the dashboard light before enabling the TV's own sync mode, then select **Follow room** after disabling sync. The companion does not start Govee camera sync or monitor media players. Direct LAN and DreamView streams bypass the dashboard control.
+For TV sync, an automation can call **LED Studio → Control a light** with the original light as source and **Manual** as effect before enabling the TV's own sync mode, then select **Follow room** after disabling sync. The companion does not start Govee camera sync or monitor media players. Direct LAN and DreamView streams bypass the dashboard control.
 
-Direct Home Assistant light commands addressed to the exact original entity can also interrupt playback. Use the companion light for reliable handoff. Vendor apps, wall switches, group and area commands can bypass detection. Restarting Core or reloading the integration resets control to **Follow room**. Saved effects remain available. Stop room playback before reloading Core or changing routes. Active independent effects do not restart automatically.
+Direct Home Assistant light commands addressed to the exact original entity can also interrupt playback. Use the LED Studio card for reliable handoff. Vendor apps, wall switches, group and area commands can bypass detection. Restarting Core or reloading the integration resets control to **Follow room**. Saved effects and card overrides are keyed to the original entity ID. Republish effects after renaming an entity. Stop room playback before reloading Core or changing routes. Active independent effects do not restart automatically.
 
 ## Scan lights
 

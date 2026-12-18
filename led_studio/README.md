@@ -2,7 +2,7 @@
 
 A touch-friendly Home Assistant app for arranging lights on a shared canvas. Select **Scan lights** to choose discovered lights, then place them on a blank grid or room photo. Drag fixtures into position, design a palette, preview motion and run an animated scene on selected local or Home Assistant lights after you close the editor.
 
-**0.2.0-alpha.4** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
+**0.3.0-alpha.1** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
 
 [![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdcktp37%2Fled-studio)
 
@@ -19,9 +19,11 @@ The app uses host networking for Govee multicast discovery. Its web UI binds onl
 
 ## Optional dashboard integration
 
-Use the same repository in HACS as an **Integration**. Download **LED Studio**, restart Home Assistant Core and add the integration under **Devices & services** for each local RGB light you want to control. Put the new **· LED Studio** entity on your dashboard. Keep linking the original light in the editor.
+Install the [LED Studio integration](https://my.home-assistant.io/redirect/marketplace_repository/?owner=dcktp37&repository=led-studio&category=integration) from **Settings → Marketplace → Add from link** on Home Assistant 2026.11 or newer. Enter `https://github.com/dcktp37/led-studio` and choose **Integration** if prompted. On older releases, use HACS custom repositories.
 
-With preview disabled, save a motion scene to add its effects to configured scene lights. Pick a manual color to interrupt one light and **Follow room** to rejoin the next live frame. For setup, distribution choices, timers and limitations, see [Dashboard effects and manual control](https://github.com/dcktp37/led-studio/blob/main/led_studio/DOCS.md#dashboard-effects-and-manual-control).
+Set it up once under **Devices & services**. Add the **LED Studio** card to your dashboard to control any compatible original color light. New lights appear automatically. If you already have a **· LED Studio** light, update both packages and keep that entry. It enables the same home-wide controls.
+
+With preview disabled, save a motion scene to add its effects to eligible Home Assistant scene lights. Pick a manual color to interrupt one light and **Follow room** to rejoin the next live frame. For setup, distribution choices, timers and limitations, see [Dashboard effects and manual control](https://github.com/dcktp37/led-studio/blob/main/led_studio/DOCS.md#dashboard-effects-and-manual-control).
 
 ## Current scope
 

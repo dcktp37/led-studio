@@ -1,3 +1,10 @@
+## 0.3.0-alpha.1
+
+- Set up the companion once for all compatible Home Assistant color lights. The default setup creates no duplicate entities.
+- Add the **LED Studio** card to control original lights, select device or Studio effects and choose when to rejoin a running room.
+- Existing per-light entries enable the same features and keep their native effect pickers. The companion imports their saved effects.
+- **Update both the app and Marketplace integration** for home-wide controls. Restart Home Assistant Core and refresh the dashboard. Existing setups need no new entry. Direct Govee LAN streams continue to use the app.
+
 ## 0.2.0-alpha.4
 
 - **Scan lights** combines live Govee LAN replies with available lights registered through Home Assistant. Tap a preview to place a light. Scanning and adding leave physical lights unchanged.

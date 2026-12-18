@@ -100,6 +100,7 @@ async def smoke(root):
     await hass.config_entries.async_unload(home["result"].entry_id)
     await hass.config_entries.async_unload(result["result"].entry_id)
     assert not hass.services.has_service(DOMAIN, "control")
+    await Store(hass, 1, f"{DOMAIN}.source.{source}").async_remove()
     await Store(hass, 1, f"{DOMAIN}."+result["result"].entry_id).async_save(
         {"Studio · Legacy":dict(cycle, name="Legacy")})
     await hass.config_entries.async_setup(result["result"].entry_id)

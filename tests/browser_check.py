@@ -472,6 +472,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     assert not page.evaluate('window.events')
     assert page.evaluate("card.shadowRoot.querySelector('ha-card').scrollWidth<=card.clientWidth+1")
     page.select_option('#effect',label='Studio · Rainbow')
+    page.click('led-studio-card summary')
     page.select_option('#rule',value='30')
     page.select_option('#effect',label='Relax')
     page.click('#power')
