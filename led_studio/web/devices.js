@@ -115,7 +115,7 @@ function scanInventory(){
     // Keep an unmatched Govee HA path available by explicit choice. It
     // can still report "on" long after a wall switch cuts the power.
     const missingLan=(device.lanKey||device.lanCandidates||modelCode(device)&&device.source!=='Bluetooth')&&!actualSegments(device)
-    if(device.available&&device.source&&!missingLan&&!siblingController(device)){
+    if(device.available&&(device.source||device.dashboard===device.entity)&&!missingLan&&!siblingController(device)){
       entries.push({device,saved})
     }else manual.push(device)
   }
@@ -188,7 +188,7 @@ function scanCard({lan,device,saved,review},i){
   const p=saved!=null?profileFor(saved):{kind:spec?.kind||'point',zones:parts?.length||spec?.zones||1}
   const power=lan?(lan.on==null?'Power unknown':lan.on?'On at scan':'Off at scan'):
     (device.on?'HA reports on':'HA reports off')
-  const path=lan?(saved!=null&&routed(saved)!==lan.entity?'Saved via Home Assistant':'Govee LAN'):device.source
+  const path=lan?(saved!=null&&routed(saved)!==lan.entity?'Saved via Home Assistant':'Govee LAN'):device.source||"Home Assistant"
   const info=(lan?[spec?.title,lan.model,path]:[path,device.manufacturer,capability(device)]).filter(Boolean).join(' · ')
   const address=lan?lan.ip+' · '+lan.name.split(' · ').pop():device.entity
   const select=lan?'scanAction('+i+',true)':'homeScanAction('+directory.indexOf(lookup(device.entity))+')'

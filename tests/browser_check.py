@@ -442,6 +442,52 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         assert page.evaluate("state.lights[0].kind==='strip' && state.lights[0].zones===1")
         assert not ha.calls
         send.assert_not_called()
+    # The packaged dashboard card runs independently from the app's Ingress UI.
+    page.close()
+    page=browser.new_page(viewport={"width":320,"height":720},has_touch=True,is_mobile=True)
+    page.set_default_timeout(3500)
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.set_content('<meta name="viewport" content="width=device-width"><led-studio-card></led-studio-card>')
+    page.add_script_tag(path='custom_components/led_studio/card.js', type='module')
+    page.evaluate("""async () => {
+      await customElements.whenDefined('led-studio-card')
+      const card=window.card=document.querySelector('led-studio-card')
+      const make=(name,modes,extra={})=>({entity_id:'light.'+name,state:'on',
+        attributes:{friendly_name:name,supported_color_modes:modes,brightness:150,...extra}})
+      const lights=[make('bathroom',['rgb','color_temp'],{effect_list:['Relax'],color_temp_kelvin:2900}),
+        make('tv',['hs']),make('switch',['onoff']),make('mirror',['rgb'],{led_studio_source:'light.bathroom'})]
+      window.events=[]
+      const ha=window.testHA={states:Object.fromEntries(lights.map(s=>[s.entity_id,s])),
+        callWS:async msg=>{
+          const data=msg.service_data
+          if(msg.service==='control')window.events.push(data)
+          return {response:{effects:data.source==='light.tv'?[]:['Studio · Rainbow'],
+            mode:data.effect||'Manual', rejoin:data.rejoin||'inherit'}}
+        }}
+      card.setConfig({})
+      card.hass=ha
+    }""")
+    page.wait_for_function("card.info!=null")
+    assert page.locator('#source option').count()==2
+    assert not page.evaluate('window.events')
+    assert page.evaluate("card.shadowRoot.querySelector('ha-card').scrollWidth<=card.clientWidth+1")
+    page.select_option('#effect',label='Studio · Rainbow')
+    page.select_option('#rule',value='30')
+    page.select_option('#effect',label='Relax')
+    page.click('#power')
+    assert page.evaluate('window.events')==[
+        {'source':'light.bathroom','effect':'Studio · Rainbow'},
+        {'source':'light.bathroom','rejoin':'30'},
+        {'source':'light.bathroom','manual':{'effect':'Relax'}},
+        {'source':'light.bathroom','manual':{'power':'off'}}]
+    page.select_option('#source',value='light.tv')
+    page.wait_for_function("card.info?.effects.length===0")
+    assert page.is_hidden('#whiteRow')
+    assert page.locator('#effect option').count()==2
+    page.evaluate("card.setConfig({entity:'light.bathroom'})")
+    page.wait_for_function("card.info?.effects.length===1")
+    assert page.is_hidden('#source')
+    assert page.is_visible('#whiteRow')
     assert not errors, errors
     browser.close()
     http.shutdown()

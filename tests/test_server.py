@@ -26,6 +26,8 @@ class FakeCore:
                        {"entity_id": "sensor.motion", "state": "on"}]
 
     def __call__(self, path, payload=None):
+        if path == "services":
+            return getattr(self, "services", [])
         if path == "states":
             return self.states
         if path == "template":

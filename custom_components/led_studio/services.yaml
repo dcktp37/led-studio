@@ -38,3 +38,33 @@ remove_effect:
       example: "Studio · Rainbow"
       selector:
         text:
+describe:
+  name: Read light effects
+  description: Return the saved Studio effects and playback state of an original color light.
+  fields:
+    source:
+      required: true
+      selector:
+        entity:
+          domain: light
+control:
+  name: Control a light
+  description: Select a Studio effect, change the room rejoin override, or send a manual change. Use one action per call.
+  fields:
+    source:
+      required: true
+      selector:
+        entity:
+          domain: light
+    effect:
+      example: "Follow room"
+      selector:
+        text:
+    rejoin:
+      example: "15"
+      selector:
+        select:
+          options: ["inherit", "manual", "power", "next", "always", "15", "30", "60"]
+    manual:
+      selector:
+        object:

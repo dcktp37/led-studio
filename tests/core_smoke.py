@@ -22,7 +22,7 @@ async def smoke(root):
     hass = HomeAssistant(str(root))
     loader.async_setup(hass)
     hass.config.skip_pip = True
-    assert await bootstrap.async_from_config_dict({"light": {}}, hass)
+    assert await bootstrap.async_from_config_dict({"light": {}, "frontend": {}}, hass)
     assert await async_setup_component(hass, "light", {})
     source = "light.test_color"
     calls = []
@@ -57,6 +57,34 @@ async def smoke(root):
     bulb = TestBulb()
     await hass.data["light"].async_add_entities([bulb])
     assert bulb.entity_id == source
+    first = await hass.config_entries.flow.async_init("led_studio", context={"source":"user"})
+    assert first["step_id"] == "user" and not first["data_schema"].schema, first
+    home = await hass.config_entries.flow.async_configure(first["flow_id"], {})
+    assert home["type"] == "create_entry", home
+    await hass.async_block_till_done()
+    assert len(hass.states.async_all("light")) == 1
+    from homeassistant.components import frontend
+    assert "/led_studio_static/card.js" in hass.data[frontend.DATA_EXTRA_MODULE_URL].urls
+    from homeassistant.helpers.storage import Store
+    from custom_components.led_studio import DOMAIN
+    from homeassistant.exceptions import ServiceValidationError
+
+    async def card(key, **change):
+        return await hass.services.async_call(DOMAIN, "control" if change else "describe",
+            {"source":key, **change}, blocking=True, return_response=True)
+
+    other = TestBulb()
+    other._attr_name = "Second color"
+    await hass.data["light"].async_add_entities([other])
+    assert (await card(other.entity_id))["effects"] == []
+    assert len(hass.states.async_all("light")) == 2
+    assert not calls
+    try:
+        await card(other.entity_id, manual={"entity_id":source, "brightness_pct":20})
+    except ServiceValidationError:
+        pass
+    else:
+        raise AssertionError("Card accepted a second entity")
     result = await hass.config_entries.flow.async_init(
         "led_studio", context={"source":"user"}, data={"source":source})
     assert result["type"] == "create_entry", result
@@ -66,9 +94,18 @@ async def smoke(root):
     rendered = Template(REGISTRY_TEMPLATE, hass).async_render(parse_result=False)
     profiles = {row[0]:row for row in json.loads(rendered)}
     assert len(profiles[source]) == 9 and profiles[entity][6] == "led_studio", profiles
-    from custom_components.led_studio import DOMAIN
     cycle = {"name":"Rainbow","interval_ms":1000,"period_ms":8000,
              "frames":[[i,0,30] for i in range(256)],"level":70}
+    # Simulate an old single-light entry as the only remaining setup.
+    await hass.config_entries.async_unload(home["result"].entry_id)
+    await hass.config_entries.async_unload(result["result"].entry_id)
+    assert not hass.services.has_service(DOMAIN, "control")
+    await Store(hass, 1, f"{DOMAIN}."+result["result"].entry_id).async_save(
+        {"Studio · Legacy":dict(cycle, name="Legacy")})
+    await hass.config_entries.async_setup(result["result"].entry_id)
+    await hass.async_block_till_done()
+    assert (await card(source))["effects"] == ["Studio · Legacy"]
+    assert not calls
     await hass.services.async_call(DOMAIN, "publish_effect",
         {"source":source,"cycle":cycle}, blocking=True)
     assert not calls
@@ -79,6 +116,13 @@ async def smoke(root):
         return await hass.services.async_call(DOMAIN, "room_frame",
             {"source":source,"params":{"rgb_color":[7,8,9],"brightness_pct":30}},
             blocking=True,return_response=True)
+    assert (await card(other.entity_id))["effects"] == []
+    assert (await card(source, effect="Studio · Rainbow"))["mode"] == "Studio · Rainbow"
+    assert (await card(source, manual={"color_temp_kelvin":2700}))["mode"] == "Manual"
+    assert not (await room())["accepted"]
+    assert (await card(source, effect="Follow room"))["mode"] == "Follow room"
+    assert (await room())["accepted"]
+    assert (await card(source, rejoin="15"))["rejoin"] == "15"
     await use(effect="Studio · Rainbow")
     assert list(calls[-1][1]["rgb_color"]) == [0,0,30]
     await hass.async_block_till_done()
@@ -98,6 +142,8 @@ async def smoke(root):
     await hass.config_entries.async_reload(result["result"].entry_id)
     await hass.async_block_till_done()
     assert "Studio · Rainbow" in hass.states.get(entity).attributes["effect_list"]
+    assert (await card(source))["rejoin"] == "15"
+    assert (await card(source))["effects"] == ["Studio · Legacy", "Studio · Rainbow"]
     print("Core passed dashboard setup, publish, playback, warm white, resume and reload")
 
 async def run():

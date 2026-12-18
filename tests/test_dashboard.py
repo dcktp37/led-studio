@@ -134,6 +134,27 @@ class DashboardTest(unittest.TestCase):
         self.app = s.Studio(Path(tmp.name), self.ha)
         self.body = dict(target=track(), name="Rainbow", period_ms=8500)
 
+    def test_home_wide_control_without_mirrors(self):
+        self.ha.states.pop()
+        self.ha.services = [{"domain":"led_studio","services":dict.fromkeys(
+            ("control","describe","room_frame","publish_effect"))}]
+        self.ha.states.append(row("new", "rgbw", "off"))
+        devices = self.app.targets_for([track()])
+        self.assertEqual(devices["light.wall"]["dashboard"], "light.wall")
+        self.assertEqual(devices["light.new"]["dashboard"], "light.new")
+        self.assertNotIn("dashboard", devices["light.lamp"])
+        self.assertFalse(self.ha.calls)
+        self.app.preview = False
+        self.app.publish(self.body)
+        self.assertEqual(self.ha.calls[-1][1]["source"], "light.wall")
+        self.app.apply({"targets":[{"entity":"light.new","level":60,"rgb":[10,20,30]}]})
+        self.assertEqual(self.ha.calls[-1], ("services/led_studio/control",
+            {"source":"light.new", "manual":{"brightness_pct":60,"rgb_color":[10,20,30]}}))
+        self.app.player = s.Playback(self.ha, *s.compile_tracks(request(track()), devices), devices=devices)
+        self.app.playback({"action":"release","entity":"light.wall"})
+        self.assertEqual(self.ha.calls[-1], ("services/led_studio/control",
+            {"source":"light.wall","effect":"Manual"}))
+
     def test_publish_only_and_no_discovery_loop(self):
         lights = {d["entity"]: d for d in self.app.lights()}
         self.assertNotIn("light.shower_dashboard", lights)

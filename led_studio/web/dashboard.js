@@ -32,9 +32,9 @@ function dashboardFields(choices){
     const light=state.lights[d.i]
     return ruleSelect('rule'+d.i,d.name,light.rejoin,'Inherit device or scene')
   }).join('')
-  return '<div class="dashboardSettings"><label class="field" for="scope">Add to Home Assistant effects</label>'+
+  return '<div class="dashboardSettings"><label class="field" for="scope">Show on LED Studio cards</label>'+
     '<select id="scope"><option value="scene">Scene devices only ('+count+')</option>'+
-    '<option value="all">All compatible dashboard lights ('+choices.length+')</option>'+
+    '<option value="all">All compatible HA lights ('+choices.length+')</option>'+
     '<option value="selected">Selected devices</option><option value="none">Keep in Studio only</option></select>'+
     '<div id="destinations" hidden>'+controls+'</div><small id="scopeHint"></small>'+
     '<details><summary>Playback and rejoin rules</summary>'+
@@ -43,7 +43,7 @@ function dashboardFields(choices){
     '<small>Use local lights for frequent updates. Manual changes pause room playback for that light. Off stays off.</small>'+
     ruleSelect('globalRule','Default for all rooms',automation.rejoin||'manual')+
     ruleSelect('sceneRule','This scene',state.rejoin,'Use global default')+
-    '<small>A device default takes priority over the scene. Set an individual rule below to override both.</small>'+
+    '<small>A card override takes priority over these rules. A device default takes priority over the scene. Set an individual rule below to override both.</small>'+
     overrides+'</details></div>'
 }
 function chosenDevices(choices){
@@ -58,7 +58,7 @@ function bindDashboardFields(choices){
     $('scopeHint').textContent=selected.length?
       selected.length+' effect menu'+(selected.length===1?'':'s')+' will update. Existing effects with this name will be replaced.'+
       (selected.some(d=>!d.scene)?' Extra lights sample the center of the canvas.':''):
-      'This save stays in LED Studio. Only configured dashboard lights can receive effects.'
+      'This save stays in LED Studio. Choose an available Home Assistant color light.'
   }
   $('scope').onchange=update
   $('destinations').onchange=update

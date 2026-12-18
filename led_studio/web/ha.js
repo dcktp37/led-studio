@@ -398,7 +398,7 @@ function playbackDialog(){
       status.textContent='Saving…'
       try{
         const r=await api('publish',{target:targets[0],period_ms,name:title.value.trim()})
-        status.textContent='Saved Studio · '+r.name+' in Effects on '+r.dashboard
+        status.textContent='Saved Studio · '+r.name+' on the LED Studio card for '+r.dashboard
       }catch(e){status.textContent=e.message;button.disabled=false}
     }
   }
@@ -424,7 +424,7 @@ function confirmFrame(){
     return {entity,level:Math.round(o.v),rgb:rgb(o.c),kelvin:o.k||3500}
   })
   if(!targets.length)return imports()
-  const effects=targets.map(t=>t.level&&!lookup(t.entity)?.dashboard?directory.find(d=>d.entity===t.entity)?.effects||[]:[])
+  const effects=targets.map(t=>t.level&&(!lookup(t.entity)?.dashboard||lookup(t.entity)?.dashboard===t.entity)?directory.find(d=>d.entity===t.entity)?.effects||[]:[])
   const native=effects.some(e=>e.length)
   modal('Apply one frame','<p>Send the captured frame once. Off lights and zero brightness will turn off. Demo lights are skipped. '+(native?'Choose a device effect to send its name instead of the frame color. Playback depends on the integration.':'Each linked entity gets one color.')+'</p><div id="review">'+targets.map((t,i)=>'<div class="line"><small>'+(links[i].zone==null?'':'Zone '+(links[i].zone+1)+' · ')+esc(routeName(t.entity))+'</small><strong style="color:'+hex(t.rgb)+'">'+(t.level?t.level+'%':'Off')+'</strong></div>'+(effects[i].length?'<select id="native'+i+'" aria-label="Device effect for '+esc(t.entity)+'"><option value="">Frame color</option>'+effects[i].map((v,j)=>'<option value="'+j+'">'+esc(v)+'</option>').join('')+'</select>':'')).join('')+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="sendNow" class="primary">Apply to '+targets.length+' light'+(targets.length===1?'':'s')+'</button></div>')
   elem('sendNow').onclick=async()=>{

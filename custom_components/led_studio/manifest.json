@@ -1,12 +1,19 @@
 {
   "domain": "led_studio",
   "name": "LED Studio",
-  "codeowners": ["@dcktp37"],
+  "codeowners": [
+    "@dcktp37"
+  ],
   "config_flow": true,
-  "dependencies": ["light"],
+  "dependencies": [
+    "light"
+  ],
   "documentation": "https://github.com/dcktp37/led-studio",
   "integration_type": "service",
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/dcktp37/led-studio/issues",
-  "version": "0.2.0-alpha.1"
+  "version": "0.3.0-alpha.1",
+  "after_dependencies": [
+    "frontend"
+  ]
 }

@@ -2,12 +2,22 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add a dashboard light",
-        "description": "Choose one local color light. Use the new dashboard entity for manual control. Commands sent directly to the original light bypass LED Studio.",
-        "data": {"source": "Original light"}
+        "title": "Set up LED Studio",
+        "description": "Use all compatible color lights, including lights you add later. No new light entities are created. Add the LED Studio card to a dashboard to use saved effects."
+      },
+      "mirror": {
+        "title": "Optional extra light control",
+        "description": "Discovery is already active for all compatible lights. Only continue if you want a second light entity with Studio effects in the standard Home Assistant picker. The LED Studio card uses the original light.",
+        "data": {
+          "source": "Original light"
+        }
       }
     },
-    "error": {"invalid_source": "Choose an original color light."},
-    "abort": {"already_configured": "This light already has a dashboard control."}
+    "error": {
+      "invalid_source": "Choose an original color light."
+    },
+    "abort": {
+      "already_configured": "This light already has a dashboard control."
+    }
   }
 }
