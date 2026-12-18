@@ -471,7 +471,18 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     assert page.locator('#source option').count()==2
     assert not page.evaluate('window.events')
     assert page.evaluate("card.shadowRoot.querySelector('ha-card').scrollWidth<=card.clientWidth+1")
+    # Selecting an effect during a slow status poll must win over its stale response.
+    page.evaluate("""() => {
+      const normal=testHA.callWS
+      testHA.callWS=msg=>msg.service==='describe'?new Promise(resolve=>{
+        window.finishPoll=()=>resolve(normal(msg))
+      }):normal(msg)
+      card.request()
+      testHA.callWS=normal
+    }""")
     page.select_option('#effect',label='Studio · Rainbow')
+    page.evaluate("window.finishPoll()")
+    assert page.evaluate("card.info.mode==='Studio · Rainbow'")
     page.click('led-studio-card summary')
     page.select_option('#rule',value='30')
     page.select_option('#effect',label='Relax')

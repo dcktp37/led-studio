@@ -184,8 +184,9 @@ class StudioCard extends HTMLElement {
       mode==='Follow room'?'Ready to follow room':mode
   }
   async request(change) {
-    if(!this.state || this.busy || !this.isConnected)return
-    this.busy=true
+    // A user command supersedes a pending status read. Its late response is ignored.
+    if(!this.state || !this.isConnected || (this.busy && (!change || this.busy==='write')))return
+    this.busy=change?'write':'read'
     const seq=++this.seq
     if(change)this.fields.disabled=this.el('power').disabled=true
     try {

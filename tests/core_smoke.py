@@ -124,6 +124,8 @@ async def smoke(root):
     assert (await card(source, effect="Follow room"))["mode"] == "Follow room"
     assert (await room())["accepted"]
     assert (await card(source, rejoin="15"))["rejoin"] == "15"
+    held = await card(source, manual={"brightness_pct":40})
+    assert 890 < held["remaining"] <= 900
     await use(effect="Studio · Rainbow")
     assert list(calls[-1][1]["rgb_color"]) == [0,0,30]
     await hass.async_block_till_done()

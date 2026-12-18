@@ -18,6 +18,7 @@ class LightPlayer:
         self.effects = {}
         self.loaded = False
         self.override = None
+        self.room_rule = "manual"
         self.migrated = False
         self.listeners = set()
         self.sent_contexts = deque(maxlen=64)
@@ -35,6 +36,7 @@ class LightPlayer:
         data = await self.store.async_load() or {}
         self.effects = data.get("effects", {})
         self.override = data.get("override")
+        self.controller.rule = self.override or self.room_rule
         self.migrated = data.get("migrated", False)
         if legacy_id:
             await self.import_legacy(legacy_id)
@@ -72,6 +74,7 @@ class LightPlayer:
                 override = None if rule == "inherit" else rule
                 await self.store.async_save({"effects": self.effects, "override": override, "migrated": self.migrated})
                 self.override = override
+                self.controller.rule = override or self.room_rule
             return
         if "manual" in data:
             params = dict(data["manual"])
@@ -139,6 +142,7 @@ class LightPlayer:
                 or type(params.get("transition", 0)) not in (int, float)
                 or not 0 <= params.get("transition", 0) <= 5):
             raise ServiceValidationError("Invalid room frame")
+        self.room_rule = rule
         return await self.controller.room(params, context, scene=scene, rule=self.override or rule)
 
     async def forget(self, name):
