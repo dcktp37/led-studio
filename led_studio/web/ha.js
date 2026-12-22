@@ -150,8 +150,8 @@ function manualPicker(){
     const query=(elem('findLight').value||'').trim().toLowerCase()
     list.innerHTML=devices.map((d,i)=>{
       if(!visibleLight(d)||!(d.name+' '+d.entity+' '+(d.model||'')+' '+fixtureDescription(d)).toLowerCase().includes(query))return ''
-      const selected=checked.has(d.entity)
-      return '<label class="haLight"><input type="checkbox" value="'+i+'" '+(selected?'checked':d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+esc(fixtureDescription(d))+' · '+(!d.available?'Unavailable':d.on==null?'Found':d.on?'On':'Off')+'</small></span></label>'
+      const selected=checked.has(d.entity),reason=duplicateReason(d)
+      return '<label class="haLight"><input type="checkbox" value="'+i+'" '+(selected?'checked':d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+esc(fixtureDescription(d))+' · '+(!d.available?'Unavailable':d.on==null?'Found':d.on?'On':'Off')+'</small>'+(reason?'<small>'+esc(reason)+'</small>':'')+'</span></label>'
     }).join('')||'<p>'+(query?'No matching lights.':devices.length?'No color lights found. Try including tunable whites and dimmers.':'No other compatible Home Assistant entities.')+'</p>'
     list.scrollTop=0
   }

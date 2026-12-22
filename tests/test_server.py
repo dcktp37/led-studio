@@ -81,13 +81,66 @@ class AppTest(unittest.TestCase):
         for domain, identifier, ble, expected in cases:
             with self.subTest(domain=domain):
                 self.core.models = [["light.wall", "Color strip", "", "private-id",
-                                     [[domain, identifier]], "", domain, "Example", ble],
-                                    ["light.desk", "", "", "", [], "", domain, "", False]]
+                                     [[domain, identifier]], "", domain, "Example",
+                                     [["bluetooth", "private"]] if ble else [], "", False],
+                                    ["light.desk", "", "", "", [], "", domain, "", [], "", False]]
                 lights = {d["entity"]: d for d in self.app.lights(include_models=True)}
                 self.assertEqual(lights["light.wall"].get("source"), expected)
                 self.assertNotIn("source", lights["light.desk"])
                 self.assertNotIn("private", json.dumps(lights))
                 self.assertFalse(self.core.calls)
+
+    def twins(self, *lights):
+        """Discover lights given as name, integration, identifiers, connections, area, hidden."""
+        self.core.states, self.core.models = [], []
+        for i, (name, domain, ids, links, area, hidden) in enumerate(lights):
+            state = row(f"l{i}", "rgb")
+            state["attributes"]["friendly_name"] = name
+            self.core.states.append(state)
+            self.core.models.append([f"light.l{i}", "", "", f"device{i}", [[domain, v] for v in ids], "",
+                                     domain, "", links, area, hidden])
+        found = {d["entity"][6:]: d for d in self.app.lights(include_models=True)}
+        self.assertNotIn("c8:47", json.dumps(found).lower())
+        return {key: [t[6:] for t in d["twins"]] for key, d in found.items() if "twins" in d}
+
+    def test_twins(self):
+        mac, other = "C8:47:80:58:26:4B", "C8:47:80:58:26:4C"
+        def light(name, domain, ids=(), links=(), area="", hidden=False):
+            return name, domain, list(ids), list(links), area, hidden
+        same = {"l0": ["l0", "l1"], "l1": ["l0", "l1"]}
+        # The address matches, though names and notation differ.
+        self.assertEqual(self.twins(light("A", "one", [mac]),
+                                    light("B", "two", links=[["bluetooth", mac.lower().replace(":", "-")]])), same)
+        self.assertEqual(self.twins(light("A", "one", [mac]), light("B", "two", [other])), {})
+        self.assertEqual(self.twins(light("A", "one", ["00:00:00:00:00:00"]),
+                                    light("B", "two", ["00:00:00:00:00:00"])), {})
+        # Hubs do not report an address. A name is enough across integrations only.
+        self.assertEqual(self.twins(light("TV  lights", "goveelife"), light("TV Lights", "hubitat")), same)
+        self.assertEqual(self.twins(light("TV", "hubitat"), light("TV", "goveelife")),
+                         {"l0": ["l1", "l0"], "l1": ["l1", "l0"]})
+        self.assertEqual(self.twins(light("TV", "hue"), light("TV", "hue")), {})
+        self.assertEqual(self.twins(light("TV", "hue"), light("TV", "hue"), light("TV", "hubitat")), {})
+        self.assertEqual(self.twins(light("TV", "hue", area="a"), light("TV", "hubitat", area="b")), {})
+        self.assertEqual(self.twins(light("TV", "hue", area="a"), light("TV", "hubitat")), same)
+        self.assertEqual(self.twins(light("TV", "template"), light("TV", "hubitat")), {})
+        # A strip with several outputs on one address is not a duplicate of either.
+        self.assertEqual(self.twins(light("A", "one", [mac]), light("B", "one", [mac]), light("C", "two", [mac])), {})
+        self.assertEqual(self.twins(light("TV", "hue", hidden=True), light("TV", "hubitat")),
+                         {"l0": ["l1", "l0"], "l1": ["l1", "l0"]})
+
+    def test_groups_hidden_and_own_lights(self):
+        def group(name, *members):
+            light = row(name, "rgb")
+            light["attributes"]["entity_id"] = ["light."+m for m in members]
+            return light
+        self.core.states = [row("bulb", "rgb", "unavailable"), row("secret", "rgb"), row("ours", "rgb"),
+                            group("room", "bulb", "secret"), group("orphan", "disabled"), group("mix", "secret")]
+        self.core.models = [["light."+key, "", "", "", [], "", domain, "", [], "", hidden]
+                            for key, domain, hidden in (("secret", "hue", True), ("ours", "led_studio", False))]
+        lights = {d["entity"][6:]: d for d in self.app.lights(include_models=True)}
+        self.assertNotIn("ours", lights)
+        self.assertTrue(lights["secret"]["hidden"])
+        self.assertEqual({k: d["members"] for k, d in lights.items() if "members" in d}, {"room": ["light.bulb"]})
 
     def test_optional_models(self):
         self.core.models = [["light.wall", "Outdoor Wall Light", "H7075"],

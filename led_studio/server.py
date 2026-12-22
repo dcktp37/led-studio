@@ -23,7 +23,7 @@ else:
     from link import Link
     from player import Database, Player
 
-VERSION = "0.4.0-alpha.1"
+VERSION = "0.4.0-alpha.2"
 WEB = Path(__file__).parent / "web"
 KEYS = {"ledExtras", "ledDraft2", "ledScenesV1", "ledPathsV1", "deviceProfilesV1", "bindings", "effectDraftV1"}
 RGB = {"hs", "xy", "rgb", "rgbw", "rgbww"}
@@ -59,9 +59,12 @@ def parse_light(row):
     effects = [v for v in effects if isinstance(v, str) and 0 < len(v) <= 150] if (
         flags & 4 and isinstance(effects, list)) else []
     model = " ".join(v for k in ("model", "model_id") if isinstance(v := a.get(k), str))
+    members = a.get("entity_id")
+    members = [v for v in members if isinstance(v, str)] if isinstance(members, list) else []
     return dict(model=model[:128], transition=bool(flags & 32), effects=effects, entity=key, name=str(a.get("friendly_name") or key)[:100],
                 mode=kind, color_modes=sorted(modes & RGB), available=row.get("state") in ("on", "off"),
-                on=row.get("state") == "on", minK=min(low, high), maxK=max(low, high))
+                on=row.get("state") == "on", minK=min(low, high), maxK=max(low, high),
+                **({"members": members} if members else {}))
 
 
 REGISTRY_TEMPLATE = """{% set ns = namespace(rows=[]) %}
@@ -75,7 +78,9 @@ REGISTRY_TEMPLATE = """{% set ns = namespace(rows=[]) %}
                               device_attr(s.entity_id,'serial_number') or '',
                               config_entry_attr(ce,'domain') if ce else '',
                               device_attr(s.entity_id,'manufacturer') or '',
-                              links | map('first') | select('eq','bluetooth') | list | count > 0]] %}
+                              links | list,
+                              area_id(s.entity_id) or '',
+                              is_hidden_entity(s.entity_id)]] %}
 {% endfor %}{{ ns.rows | to_json }}"""
 
 # Names describe the reporting integration. A registry entry is not a
@@ -90,9 +95,13 @@ SOURCES = {
 }
 
 
-def registry_source(domain, identifiers, bluetooth):
-    pairs = [(p[0], p[1]) for p in identifiers if isinstance(p, list) and len(p) == 2
-             and all(isinstance(v, str) for v in p)] if isinstance(identifiers, list) else []
+def registry_pairs(value):
+    return [(p[0], p[1]) for p in value if isinstance(p, list) and len(p) == 2
+            and all(isinstance(v, str) for v in p)] if isinstance(value, list) else []
+
+
+def registry_source(domain, identifiers, connections):
+    pairs = registry_pairs(identifiers)
     if not isinstance(domain, str) or not domain:
         domains = {key for key, _ in pairs if key in SOURCES}
         domain = domains.pop() if len(domains) == 1 else ""
@@ -101,15 +110,55 @@ def registry_source(domain, identifiers, bluetooth):
     if domain == "mqtt" and any(k == "mqtt" and v.lower().startswith("zigbee2mqtt_")
                                 for k, v in pairs):
         return "Zigbee · Zigbee2MQTT"
-    if bluetooth is True or domain.endswith("_ble"):
+    if domain.endswith("_ble") or any(k == "bluetooth" for k, _ in registry_pairs(connections)):
         return "Bluetooth"
     return SOURCES.get(domain, "Home Assistant")
+
+
+MAC = re.compile(r"(?!(?:00[:-])+00$|(?:ff[:-])+ff$)[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}(?:(?:[:-][0-9a-f]{2}){2})?", re.I)
+# Used when two entries for one light work equally well. Matter is local.
+# Hubitat only passes lights on. See directEntries in web/fixtures.js.
+SOURCE_RANK = {"Matter": 0, "Hubitat": 2}
+
+
+def find_twins(lights, facts):
+    """Link entries that different integrations made for the same light.
+
+    Home Assistant merges devices only if integrations report the same address
+    or identifier. Hubs and cloud services often report an ID of their own. The
+    name is then the only thing that two entries have in common.
+    """
+    by_key = {d["entity"]: d for d in lights}
+    cluster = {key: {key} for key in facts}
+
+    def link(keys):
+        keys = set().union(*(cluster[key] for key in keys))
+        # One integration with several matching lights means several outputs.
+        if len({facts[key]["domain"] for key in keys}) == len(keys) > 1:
+            for key in keys:
+                cluster[key] = keys
+
+    shared, named = {}, {}
+    for key, fact in facts.items():
+        for proof in fact["proofs"]:
+            shared.setdefault(proof, []).append(key)
+        d = by_key[key]
+        named.setdefault((" ".join(d["name"].casefold().split()), d["mode"]), []).append(key)
+    for keys in shared.values():
+        link(keys)
+    for keys in named.values():
+        if len({facts[key]["area"] for key in keys} - {""}) < 2:
+            link(keys)
+    for key, keys in cluster.items():
+        if len(keys) > 1:
+            by_key[key]["twins"] = sorted(keys, key=lambda k: (
+                "hidden" in by_key[k], not by_key[k]["available"], SOURCE_RANK.get(by_key[k]["source"], 1), k))
 
 
 def attach_registry(lights, rows):
     """Enrich the UI directory. Never export raw registry IDs or serial numbers."""
     by_key = {d["entity"]: d for d in lights}
-    groups = {}
+    groups, facts = {}, {}
     for row in rows:
         if not isinstance(row, list) or len(row) < 3 or not all(isinstance(v, str) for v in row[:3]):
             continue
@@ -117,14 +166,23 @@ def attach_registry(lights, rows):
         if d is None:
             continue
         d["model"] = " ".join(dict.fromkeys(v for v in row[1:3] + [d["model"]] if v))[:128]
-        if len(row) not in (6, 9):
+        if len(row) not in (6, 11):
             continue
         registry, identifiers, serial = row[3:6]
+        domain, manufacturer, links, area, hidden = row[6:] if len(row) == 11 else ("", "", [], "", False)
+        if domain == "led_studio":
+            lights.remove(d)  # Never offer our own output as a light.
+            continue
+        if hidden is True:
+            d["hidden"] = True
         if isinstance(registry, str) and registry:
-            domain, manufacturer, bluetooth = row[6:] if len(row) == 9 else ("", "", False)
-            source = registry_source(domain, identifiers, bluetooth)
+            source = registry_source(domain, identifiers, links)
             if source:
                 d["source"] = source
+                if isinstance(domain, str) and domain and "members" not in d:
+                    pairs = registry_pairs(identifiers) + registry_pairs(links)
+                    macs = {value.lower().replace("-", ":") for _, value in pairs if MAC.fullmatch(value)}
+                    facts[d["entity"]] = dict(domain=domain, area=area, proofs=macs | {registry})
                 if isinstance(manufacturer, str) and manufacturer:
                     d["manufacturer"] = manufacturer[:80]
             if d["mode"] == "rgb":
@@ -165,6 +223,18 @@ def attach_registry(lights, rows):
                 by_key[key]["segmentOf"] = parent
                 by_key[key].pop("lanKey", None)
                 by_key[key].pop("lanCandidates", None)
+                facts.pop(key, None)
+            facts.pop(parent, None)
+    find_twins(lights, facts)
+
+
+def settle_groups(lights):
+    """Keep the members of a group that can be used directly. Without any, it counts as a light."""
+    usable = {d["entity"] for d in lights if "hidden" not in d}
+    for d in lights:
+        members = [key for key in d.pop("members", []) if key in usable and key != d["entity"]]
+        if members:
+            d["members"] = members
 
 
 def ingress_binding():
@@ -278,6 +348,7 @@ class Studio:
             raise
         if include_models and lights:
             self.attach_models(lights)
+        settle_groups(lights)
         self.count, self.last_scan = len(lights), "OK"
         event(logging.INFO, "discovery", lights=len(lights),
               color=sum(d["mode"] == "rgb" for d in lights),

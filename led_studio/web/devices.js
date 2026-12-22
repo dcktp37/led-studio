@@ -98,7 +98,7 @@ function scanEntry(lan,devices){
   const aliases=ids.filter(id=>{
     const p=profiles[id]
     return p&&!p.lan&&!p.manualRoute&&!p.zoneLinks&&!p.manualOutput&&p.sampleZone==null&&
-      siblingController(lookup(bindings[id]))===lan
+      twinController(lookup(bindings[id]))===lan
   })
   return {device,review:aliases.length===1?aliases[0]:undefined}
 }
@@ -112,10 +112,7 @@ function scanInventory(){
   for(const device of devices){
     const saved=ids.get(device.entity)
     if(knownRoute(device)||saved!=null&&localKey(routed(saved)))continue
-    // Keep an unmatched Govee HA path available by explicit choice. It
-    // can still report "on" long after a wall switch cuts the power.
-    const missingLan=(device.lanKey||device.lanCandidates||modelCode(device)&&device.source!=='Bluetooth')&&!actualSegments(device)
-    if(device.available&&device.source&&!missingLan&&!siblingController(device)){
+    if(usable(device)&&!twinController(device)&&(saved!=null||!duplicateReason(device))){
       entries.push({device,saved})
     }else manual.push(device)
   }
@@ -181,7 +178,7 @@ function placementLabel(id){
   return state.lights.some(l=>l.id===id)?'Show in Studio':'Add to layout'
 }
 function scanCard({lan,device,saved,review},i){
-  const spec=fixtureLibrary[exactModel(lan||device)]||inferredShape(device)
+  const spec=fixtureLibrary[exactModel(lan||device)||!lan&&twinModel(device)]||inferredShape(device)
   const name=saved!=null?profileFor(saved).name:device===lan?spec?.title||'Govee light':device.name
   const parts=lan?null:actualSegments(device)
   const p=saved!=null?profileFor(saved):{kind:spec?.kind||'point',zones:parts?.length||spec?.zones||1}
@@ -204,6 +201,12 @@ function scanCard({lan,device,saved,review},i){
       (saved!=null?'<button class="bare" onclick="deviceInfo('+saved+')">Configure</button>':'')+
       '<button class="secondary" onclick="'+select+'">'+action+'</button></div></article>'
 }
+// Without this note, a light that is set up but silent is just missing.
+function silentLights(manual){
+  const linked=Object.values(bindings)
+  const names=manual.filter(d=>d.available&&(d.lanKey||d.lanCandidates)&&!usable(d)&&!linked.includes(d.entity)&&!duplicateReason(d)).map(d=>d.name)
+  return names.length?'<p id="silentLights">No answer on the network: <b>'+esc(names.join(', '))+'</b>. Check the power, turn on <b>LAN Control</b> in Govee Home and refresh.</p>':''
+}
 function discoveryPanel(entries,manual){
   const count=manual.filter(visibleLight).length
   const status=lanScanning?'Finding lights…':entries.length+' found · '+lanLights.length+' Govee LAN · '+(entries.length-lanLights.length)+' via HA'
@@ -211,7 +214,7 @@ function discoveryPanel(entries,manual){
     '<button id="scanLan" class="secondary" onclick="scan(true)" '+(lanScanning?'disabled':'')+'>Refresh</button></div>'+
     (lanScanning?'':(lanMessage?'<p role="status">'+esc(lanMessage)+'</p>':'')+
       '<p class="scanHint">Tap a light to place it. Home Assistant reports paired devices through your integrations. Their status can lag behind.</p>'+
-      filterControl('managerWhite')+
+      silentLights(manual)+filterControl('managerWhite')+
       '<button class="secondary full" id="manualPicker" onclick="manualPicker()">Choose manually · '+count+'</button>'+
       (entries.length>4?'<input id="scanSearch" type="search" aria-label="Search scan" placeholder="Search lights, models or networks">':'')+
       (entries.length?'<div class="deviceGrid" id="deviceCards">'+entries.map(scanCard).join('')+'</div><p id="noScanMatches" hidden>No matching lights in this scan.</p>':
