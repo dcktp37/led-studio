@@ -32,7 +32,7 @@ function lightMap(l,i){
     return state.motion?colorAt(state.motion,x,y):sample(l.lengthMode||state.byOrder?x:fieldAt([x,y],1,1))
   }
   function blend(){
-    // Large virtual strips get bounded downsampling for the whole-light fallback.
+    // Long strips get bounded downsampling for the whole-light fallback.
     const count=Math.min(n,128),sum=[0,0,0]
     for(let k=0;k<count;k++){
       let c=rgb(color(Math.floor((k+.5)*n/count)))

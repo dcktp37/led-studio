@@ -25,7 +25,7 @@ else:
 
 VERSION = "0.4.0-alpha.3"
 WEB = Path(__file__).parent / "web"
-KEYS = {"ledExtras", "ledDraft2", "ledScenesV1", "ledPathsV1", "deviceProfilesV1", "bindings", "effectDraftV1"}
+KEYS = {"ledDraft2", "ledScenesV1", "ledPathsV1", "deviceProfilesV1", "bindings", "effectDraftV1"}
 RGB = {"hs", "xy", "rgb", "rgbw", "rgbww"}
 
 
@@ -307,7 +307,7 @@ class Studio:
                 if not isinstance(value, str):
                     raise Problem(400, "Invalid workspace entry")
                 decoded = json.loads(value)
-                expected = list if key in {"ledExtras", "ledScenesV1"} else dict
+                expected = list if key == "ledScenesV1" else dict
                 if not isinstance(decoded, expected):
                     raise Problem(400, "Invalid workspace structure")
             new = json.dumps(doc, ensure_ascii=False)

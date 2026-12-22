@@ -9,31 +9,27 @@ let profiles={}
 try{profiles=JSON.parse(workspaceStore.getItem('deviceProfilesV1')||'{}')}catch{}
 function profileFor(id){
 if(profiles[id])return profiles[id]
-const d=data[id],pixel=id===13||d.template===0,strip=d.icon==='strip'
-let kind=d.icon==='tv'?'tv3':strip?'strip':'point'
-return {name:d.name,kind,leds:pixel?(id===13?120:60):strip&&d.example?30:null,zones:pixel?(id===13?120:60):1,corner:0,flip:false,mode:d.mode}}
+const d=data[id]
+return {name:d.name,kind:'point',leds:null,zones:1,corner:0,flip:false,mode:d.mode}}
 function useProfile(id,p){
-let d=data[id];d.baseIcon=d.baseIcon||d.icon
-d.icon=p.kind==='wall'?'wall':isFrame(p.kind)?'tv':p.kind==='point'?(['strip','tv'].includes(d.baseIcon)?'Lights':d.baseIcon):p.kind==='bar'?'floor':'strip'
+const d=data[id]
+d.icon=p.kind==='wall'?'wall':isFrame(p.kind)?'tv':p.kind==='point'?'Lights':p.kind==='bar'?'floor':'strip'
 d.name=p.name;d.mode=p.mode
 }
-for(const d of data){
-let prev=state.lights.find(l=>l.id===d.id)
-if(!profiles[d.id]&&prev?.path&&!prev.kind&&(prev.name||prev.path.length>1&&d.icon==='tv'||prev.leds&&prev.leds!==profileFor(d.id).leds)){
-profiles[d.id]={...profileFor(d.id),kind:prev.path.length>1?'strip':'point',leds:prev.leds||null,zones:prev.zones||1,flip:!!prev.flip,name:prev.name||d.name}}
-if(profiles[d.id])useProfile(d.id,profiles[d.id])
-}
+// A new light must not start with settings that were left behind.
+for(const saved of [profiles,routes])for(const id in saved)if(!bindings[id])delete saved[id]
+for(const id in profiles)useProfile(id,profiles[id])
 function profileSummary(p){if(p.kind==='wall')return 'Wall light · 3 bands';return p.kind==='point'?kinds.point:(p.leds?p.leds+' LEDs':'LED count unset')+' · '+p.zones+(p.zones===1?' zone':' zones')}
 function template(kind,c,s=1){
 const a=kind==='point'?[[0,0]]:kind==='wall'?[[0,-.21],[0,.21]]:kind==='strip'?[[-.17,0],[.17,0]]:kind==='bar'?[[0,.21],[0,-.21]]:[[-.187,.196],[-.187,-.196],[.187,-.196],[.187,.196]]
 if(kind==='tv4')a.push(a[0])
 return translate(a.map(p=>p.map(v=>v*s)),...c)}
-function syncLight(l,initial){
+function syncLight(l){
 let p=profileFor(l.id),old=l.kind||(l.path.length>1?'strip':'point')
 if(old!==p.kind){
 let pos=center(l.path)
-l.path=template(p.kind,pos,initial||state.lights.length<4?1:.64)
-if(!initial)l.pathRatio=board.clientHeight?board.clientWidth/board.clientHeight:1.6
+l.path=template(p.kind,pos,state.lights.length<4?1:.64)
+l.pathRatio=board.clientHeight?board.clientWidth/board.clientHeight:1.6
 }
 l.kind=p.kind;l.name=p.name;l.leds=p.leds;l.zones=p.zones;l.flip=p.flip;l.corner=p.corner
 if(p.kind==='point')l.lengthMode=false
@@ -102,8 +98,8 @@ function scanEntry(lan,devices){
   })
   return {device,review:aliases.length===1?aliases[0]:undefined}
 }
+// The scan offers lights that are ready to use. Everything else is manual.
 // Partition once by identity, before applying the shared color filter.
-// A saved LAN route stays reserved even if the controller misses this scan.
 function scanInventory(){
   const devices=fixtureList()
   const entries=lanLights.map(lan=>({lan,...scanEntry(lan,devices)}))
@@ -112,7 +108,7 @@ function scanInventory(){
   for(const device of devices){
     const saved=ids.get(device.entity),dest=saved!=null&&routed(saved)
     if(knownRoute(device)||localKey(dest)&&lookup(dest))continue
-    if(listed(device)&&!twinController(device)&&(saved!=null||!duplicateReason(device))){
+    if(!twinController(device)&&!manualReason(device)){
       (modelCode(device)?known:others).push({device,saved})
     }else manual.push(device)
   }
@@ -182,12 +178,7 @@ function scanCard({lan,device,saved,review},i){
   const name=saved!=null?profileFor(saved).name:device===lan?spec?.title||'Govee light':device.name
   const parts=lan?null:actualSegments(device)
   const p=saved!=null?profileFor(saved):{kind:spec?.kind||'point',zones:parts?.length||spec?.zones||1}
-  const waiting=!lan&&saved!=null&&localKey(routed(saved))
-  const power=lan?(lan.on==null?'Power unknown':lan.on?'On at scan':'Off at scan'):
-    waiting?'No LAN reply':!device.available?'Offline':silent(device)?'No LAN reply':(device.on?'HA reports on':'HA reports off')
-  const note=lan?'':waiting?'Saved to its LAN controller, which did not answer. Check the power and LAN Control in Govee Home, then refresh.':
-    !device.available?'Home Assistant cannot reach this light. Check its power.':
-    silent(device)?'For now it shows one color and changes slowly, through Home Assistant. Turn on LAN Control in Govee Home for smooth animation.':''
+  const power=lan?(lan.on==null?'Power unknown':lan.on?'On at scan':'Off at scan'):device.on?'HA reports on':'HA reports off'
   const path=lan?(saved!=null&&routed(saved)!==lan.entity?'Saved via Home Assistant':'Govee LAN'):device.source||"Home Assistant"
   const info=(lan?[spec?.title,lan.model,path]:[path,device.manufacturer,capability(device)]).filter(Boolean).join(' · ')
   const address=lan?lan.ip+' · '+lan.name.split(' · ').pop():device.entity
@@ -197,7 +188,7 @@ function scanCard({lan,device,saved,review},i){
   return '<article class="card scanRow">'+
     '<button class="scanPick" aria-label="'+esc(action+' · '+name)+'" onclick="'+select+'">'+
       '<span class="scanTitle"><strong>'+esc(name)+'</strong><small class="power">'+power+'</small></span>'+
-      '<small>'+esc(info)+'</small><small>'+esc(address)+'</small>'+(note?'<small class="scanNote">'+note+'</small>':'')+
+      '<small>'+esc(info)+'</small><small>'+esc(address)+'</small>'+
       '<span class="mapView" data-kind="'+esc(p.kind)+'">'+diagram(p,{icon:'Lights'})+'</span>'+
       '<small>Shape preview · '+esc(map)+(review!=null?' · Possible duplicate':'')+'</small></button>'+
     '<div class="scanActions">'+
@@ -207,45 +198,21 @@ function scanCard({lan,device,saved,review},i){
 }
 function discoveryPanel(entries,manual){
   const count=manual.filter(visibleLight).length
-  const status=lanScanning?'Finding lights…':entries.length+' found · '+lanLights.length+' Govee LAN · '+(entries.length-lanLights.length)+' via HA'
+  const status=lanScanning?'Finding lights…':entries.length+' ready · '+lanLights.length+' Govee LAN · '+(entries.length-lanLights.length)+' via HA'
   return '<div class="discoveryBar"><div><b>Light scan</b><small role="status">'+esc(status)+'</small></div>'+
     '<button id="scanLan" class="secondary" onclick="scan(true)" '+(lanScanning?'disabled':'')+'>Refresh</button></div>'+
     (lanScanning?'':(lanMessage?'<p role="status">'+esc(lanMessage)+'</p>':'')+
-      '<p class="scanHint">Tap a light to place it. Home Assistant reports paired devices through your integrations. Their status can lag behind.</p>'+
+      '<p class="scanHint">These lights are ready to use. Tap one to place it. Every other light is under Choose manually.</p>'+
       filterControl('managerWhite')+
       '<button class="secondary full" id="manualPicker" onclick="manualPicker()">Choose manually · '+count+'</button>'+
       (entries.length>4?'<input id="scanSearch" type="search" aria-label="Search scan" placeholder="Search lights, models or networks">':'')+
       (entries.length?'<div class="deviceGrid" id="deviceCards">'+entries.map(scanCard).join('')+'</div><p id="noScanMatches" hidden>No matching lights in this scan.</p>':
-        '<p>No lights found with this filter. Choose manually to check other Home Assistant entities.</p>'))
-}
-function savedCard(d){
-  const p=profileFor(d.id)
-  return '<article class="card"><button class="device" onclick="deviceInfo('+d.id+')"><span class="orb" style="--c:#c4acff">'+icon(d.icon)+'</span><span><strong>'+esc(d.name)+'</strong><small>'+esc(bindings[d.id]?setupSummary(d.id):'Virtual')+'</small></span></button><button class="mapView" aria-label="Configure '+esc(d.name)+'" onclick="deviceInfo('+d.id+')">'+diagram(p,d)+'</button><div class="line"><small>'+ (p.kind==='point'?modeNames[d.mode]:profileSummary(p))+'</small><button class="bare" onclick="deviceInfo('+d.id+')">Configure</button></div><button class="secondary full" onclick="openDevice('+d.id+')">'+placementLabel(d.id)+'</button></article>'
-}
-function savedPanel(entries){
-  const present=new Set(entries.map(e=>e.saved))
-  const possible=new Set(entries.map(e=>e.review))
-  const outside=[],other=[]
-  for(const d of myDevices()){
-    if(present.has(d.id))continue
-    const home=lookup(bindings[d.id])
-    if(localKey(routed(d.id))||home?.lanKey||modelCode(home)||profiles[d.id]?.sku||possible.has(d.id)){
-      const status=possible.has(d.id)?'Possible match · Review above':'No confirmed LAN match'
-      outside.push('<div class="savedRow"><strong>'+esc(d.name)+'</strong><small>'+status+'</small>'+
-        '<small>'+esc(setupSummary(d.id))+'</small><div class="scanActions">'+
-        '<button class="bare" onclick="deviceInfo('+d.id+')">Configure</button>'+
-        '<button class="secondary" onclick="openDevice('+d.id+')">'+placementLabel(d.id)+'</button></div></div>')
-    }else other.push(d)
-  }
-  return (outside.length?'<details id="outsideScan"><summary>Saved outside this scan · '+outside.length+'</summary>'+
-    '<small>These lights stay in your saved designs. Check power and refresh to find a missing controller.</small>'+outside.join('')+'</details>':'')+
-    (other.length?'<h2>Saved Home Assistant and virtual lights</h2><div class="deviceGrid" id="savedCards">'+other.map(savedCard).join('')+'</div>':'')
+        '<p>No lights are ready to use. Check their power and refresh, or choose manually.</p>'))
 }
 function manager(){
   const {entries,manual}=scanInventory()
   const shown=entries.filter(e=>e.lan||visibleLight(e.device))
-  $('other').innerHTML='<div class="line title"><h1>Devices</h1><button class="primary" onclick="deviceInfo(null)">'+icon('plus')+'Virtual device</button></div>'+
-    discoveryPanel(shown,manual)+(lanScanning?'':savedPanel(entries))
+  $('other').innerHTML='<div class="line title"><h1>Devices</h1></div>'+discoveryPanel(shown,manual)
   const toggle=$('managerWhite')
   if(toggle)toggle.onchange=()=>setWhiteFilter(toggle.checked)
   const search=$('scanSearch')
@@ -263,32 +230,27 @@ function openDevice(id){closeModal();if(!state.lights.some(l=>l.id===id))place(i
 const modeNames={rgb:'Color and brightness',white:'Tunable white',dim:'Dimmable',binary:'On/off'}
 const opts=(choices,v)=>Object.entries(choices).map(([key,label])=>'<option value="'+esc(key)+'" '+(String(v)===key?'selected':'')+'>'+esc(label)+'</option>').join('')
 function deviceInfo(id){
-let fresh=id===null,d=fresh?{name:'',model:'Virtual light',links:'Virtual',icon:'strip',mode:'rgb'}:data[id]
-let p=fresh?{name:'',kind:'strip',leds:60,zones:1,flip:false,corner:0,mode:'rgb'}:profileFor(id)
+const d=data[id],p=profileFor(id)
 const localOnly=localKey(bindings[id]),home=lookup(bindings[id])
 const recognized=!!(p.sku||modelCode(home)||actualSegments(home)||localOnly)
 const matching=lanLights.filter(item=>home?.lanKey?home.lanKey===item.entity:
   !modelCode(home)||modelCode(home)===modelCode(item))
-const active=localKey(routed(id))?routed(id):bindings[id]?'Home Assistant':'Virtual'
+const active=localKey(routed(id))?routed(id):'Home Assistant'
 const choices={}
-if(bindings[id]&&d.mode==='rgb'&&!localOnly){
+if(d.mode==='rgb'&&!localOnly){
   for(const item of matching)choices[item.entity]='LAN · '+routeName(item.entity)
 }
 if(localKey(active))choices[active]='LAN · '+routeName(active)
-if(!localOnly){
-  if(bindings[id])choices['Home Assistant']='Home Assistant · '+bindings[id]
-  else choices.Virtual='Virtual'
-}
-let editable=fresh||(!bindings[id]&&d.template!==undefined)
-modal(fresh?'Virtual device':'Configure device',`<form id="profile">
-<small>${esc(bindings[id]?setupSummary(id):d.model)}</small>
+if(!localOnly)choices['Home Assistant']='Home Assistant · '+bindings[id]
+modal('Configure device',`<form id="profile">
+<small>${esc(setupSummary(id))}</small>
 <label for="nickname" class="field">Device name</label><input type="text" id="nickname" value="${esc(p.name)}" required maxlength="48" placeholder="TV backlight">
 <div class="mapView" id="deviceMap"></div>
 ${recognized?'<p id="autoNote">'+(localKey(active)?'Controlled directly over Govee LAN.':p.zoneLinks?'Each zone is linked to a separate light.':'One color output. The preview blends the samples across this fixture.')+'</p>':''}
 <div id="zoneStream" hidden><label class="otherModes"><input type="checkbox" id="animateZones" ${p.animateZones?'checked':''}>Animate zones (experimental)</label>
 <small>Streams a color to each zone while playing. If this light flickers or ignores it, turn this off to send one color to the whole light.</small></div>
 <details id="advanced"  ${recognized?'':'open'}><summary>Advanced settings</summary>
-<small>${esc(routeName(routed(id))||'Virtual')} · Shared by every design</small>
+<small>${esc(routeName(routed(id)))} · Shared by every design</small>
 <label for="source" class="field">Control path</label><select id="source">${opts(choices,active)}</select>
 <small id="routeHint"></small>
 <div class="line shapeHeading"><b>Fixture shape</b><small id="modelHint"></small></div>
@@ -306,8 +268,8 @@ ${recognized?'<p id="autoNote">'+(localKey(active)?'Controlled directly over Gov
 <select id="sendMode"></select><small id="outputHint"></small>
 <label class="field" id="sampleBox">Follow zone<input id="pickZone" type="number" min="1" inputmode="numeric" required></label>
 <div id="zoneRows"></div></div>
-<label for="cap" class="field">Light controls</label><select id="cap" ${editable?'':'disabled'}>${opts(modeNames,p.mode)}</select>
-</details><div class="error" role="alert" id="error"></div><div class="actions"><button type="button" class="secondary" onclick="closeModal()">Cancel</button><button class="primary">${fresh?'Create device':'Save device'}</button></div></form>`)
+<label for="cap" class="field">Light controls</label><select id="cap" disabled>${opts(modeNames,p.mode)}</select>
+</details><div class="error" role="alert" id="error"></div><div class="actions"><button type="button" class="secondary" onclick="closeModal()">Cancel</button><button class="primary">Save device</button></div></form>`)
 let auto=p.zones===p.leds&&p.zones>1
 const device=lookup(routed(id))||home,suggestion=suggestedKind(device)
 const outputs=mappingFields(id,p)
@@ -341,7 +303,7 @@ return {kind,name:$('nickname').value.trim(),mode,leds:kind==='point'||kind==='w
 const canStream=a=>localKey($('source').value)&&a.mode==='rgb'&&a.zones>=2&&a.zones<=64
 function refresh(){
 let a=read(),hidden=a.kind==='point'
-$('routeHint').textContent=localKey($('source').value)?'Direct LAN only. No automatic fallback.':bindings[id]&&d.mode==='rgb'?(matching.length?'Choose a local light only if you can confirm its identity.':'No matching LAN controller available.'):''
+$('routeHint').textContent=localKey($('source').value)?'Direct LAN only. No automatic fallback.':d.mode==='rgb'?(matching.length?'Choose a local light only if you can confirm its identity.':'No matching LAN controller available.'):''
 $('error').textContent=''
 $('zoneStream').hidden=!canStream(a)
 const wall=a.kind==='wall'
@@ -365,30 +327,27 @@ if(!a.name){$('error').textContent='Enter a device name.';return}
 if(a.leds&&a.zones>a.leds){$('advanced').open=true;$('error').textContent='Control zones cannot exceed the physical LED count.';return}
 const source=$('source').value
 if(localKey(source)){
-  if(myDevices().some(other=>other.id!==id&&routed(other.id)===source)){
+  if(Object.keys(bindings).some(other=>+other!==id&&routed(other)===source)){
     $('advanced').open=true
     $('error').textContent='That LAN light is already paired to another fixture.'
     return
   }
   if(!localOnly)a.lan=source
 }
-if(bindings[id]){
-  if(canStream(a)&&$('animateZones').checked)a.animateZones=true
-  const sku=modelCode(lookup(source))||modelCode(home)||p.sku
-  if(sku)a.sku=sku
-  else if(p.suggestedSku&&a.kind===p.kind)a.suggestedSku=p.suggestedSku
-  if(p.manualShape||a.kind!==p.kind||a.zones!==p.zones||a.leds!==p.leds)a.manualShape=true
-  else if(p.automatic)a.automatic=true
-  if(p.manualRoute||source!==active)a.manualRoute=true
-  if(p.manualOutput||$('sendMode').value!==(p.zoneLinks?'split':p.sampleZone!=null?'sample':'blend'))a.manualOutput=true
-}
+if(canStream(a)&&$('animateZones').checked)a.animateZones=true
+const sku=modelCode(lookup(source))||modelCode(home)||p.sku
+if(sku)a.sku=sku
+else if(p.suggestedSku&&a.kind===p.kind)a.suggestedSku=p.suggestedSku
+if(p.manualShape||a.kind!==p.kind||a.zones!==p.zones||a.leds!==p.leds)a.manualShape=true
+else if(p.automatic)a.automatic=true
+if(p.manualRoute||source!==active)a.manualRoute=true
+if(p.manualOutput||$('sendMode').value!==(p.zoneLinks?'split':p.sampleZone!=null?'sample':'blend'))a.manualOutput=true
 const error=outputs?.save(a)
 if(p.autoSegments&&a.zoneLinks&&JSON.stringify(p.zoneLinks)===JSON.stringify(a.zoneLinks))a.autoSegments=true
 if(error){$('advanced').open=true;$('error').textContent=error;return}
-if(fresh)id=addModel(a.kind==='point'?a.mode==='white'?2:1:0)
 profiles[id]=a;routes[id]=localKey(source)?'Govee LAN':source;useProfile(id,a);selected=id;activeBend=null
 let ok=true
-try{workspaceStore.setItem('ledExtras',JSON.stringify(data.slice(legacyCount).map(d=>d.template)));workspaceStore.setItem('deviceProfilesV1',JSON.stringify(profiles));workspaceStore.setItem('ledPathsV1',JSON.stringify(routes))}catch{ok=false}
-closeModal();render();storeLayout();flushWorkspace();toast(ok?(fresh?'Created device. Choose Add to layout to place it.':'Device updated'):'Storage unavailable. Device updated for this session.')
+try{workspaceStore.setItem('deviceProfilesV1',JSON.stringify(profiles));workspaceStore.setItem('ledPathsV1',JSON.stringify(routes))}catch{ok=false}
+closeModal();render();storeLayout();flushWorkspace();toast(ok?'Device updated':'Storage unavailable. Device updated for this session.')
 }
 }

@@ -41,14 +41,21 @@ function twinController(d){
   const found=twins(d).map(t=>lookup(t.lanKey)).filter(Boolean)
   if(found.length===1)return found[0]
 }
-// A Govee light that did not answer the scan. Home Assistant can still control
-// it, but can also report "on" long after a wall switch cuts the power.
+// A Govee light that did not answer the scan. Home Assistant can report "on"
+// long after a wall switch cuts the power.
 function silent(d){
   return !!(d.lanKey||d.lanCandidates)&&!knownRoute(d)&&!actualSegments(d)
 }
-// Show a known light even while it is offline, so that it is not just missing.
-function listed(d){
-  return !!(d.source&&(d.available||d.lanKey||modelCode(d)))
+// Why an entry is not ready to use. Hubitat, and a Hue room, look fine even
+// when the light behind them is gone.
+function notReady(d){
+  const id=Object.keys(bindings).find(k=>bindings[k]===d.entity)
+  const missing=id!=null&&localKey(routed(id))&&!lookup(routed(id))
+  return !d.available?'Unavailable':
+    missing||silent(d)?'No LAN reply. Check its power and LAN Control in Govee Home.':
+    d.source==='Hubitat'?'Hubitat does not report if a light is connected.':
+    d.source==='Hue'&&/^(room|zone)$/i.test(d.model||'')?'Hue room or zone, not a single light.':
+    !d.source?'Home Assistant does not say which integration it uses.':''
 }
 // A GoveeLife account lists every Govee light. The same model from Hubitat or
 // Matter is one of those lights again, even under another name.
@@ -73,6 +80,10 @@ function duplicateReason(d){
   if(main&&main!==d)return 'Same light as '+main.name+' · '+(knownRoute(main)?'Govee LAN':main.source)
   if(!linked.includes(d.entity)&&goveeCopy(d))return 'Govee light already listed by GoveeLife'
   return ''
+}
+function manualReason(d){
+  const saved=Object.values(bindings).includes(d.entity)
+  return !saved&&duplicateReason(d)||notReady(d)
 }
 function inferredShape(d){
   if(!d)return

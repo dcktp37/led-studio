@@ -28,15 +28,14 @@ const presets=[
 ['Cherry pop','b70023 ff093c ff5d79 ff1541'],
 ['Twilight','111c91 4907d9 9b63ff ff6e97']
 ]
-const data=[
-['Floor lamp','floor','rgb'],['TV backlight','tv','rgb'],['Console strip','strip','rgb'],['Table lamp','table','rgb'],['Pendant','pendant','white'],['Monitor','tv','rgb'],['Shelf','strip','rgb'],['Left bulb','Lights','rgb'],['Right bulb','Lights','rgb'],['String lights','strip','rgb'],['Reading lamp','table','dim'],['Accent bulb','Lights','rgb'],['Wall sconce','Lights','binary'],['Pixel strip','strip','rgb']
-].map(([name,icon,mode],id)=>({id,name,icon,mode,model:'Demo',links:'Virtual',example:true}))
-// IDs 0–13 are reserved for virtual fixtures in older saved scenes.
-const legacyCount=data.length
-const isDemo=id=>id<legacyCount&&!bindings[id]
-const myDevices=()=>data.filter(d=>{
-  if(bindings[d.id])return (directory.find(light=>light.entity===bindings[d.id])?.mode||d.mode)!=='binary'
-  return !isDemo(d.id)||profiles[d.id]||state.lights.some(l=>l.id===d.id)
+// A light keeps its ID for good. New lights get the next one.
+const entry=id=>({id,name:'Light',icon:'Lights',mode:'rgb'})
+const data=Array.from({length:Math.max(13,...Object.keys(bindings))+1},(_,id)=>entry(id))
+// Lights that were set up before. Skip one that Home Assistant has removed.
+const myDevices=()=>data.filter(({id,mode})=>{
+  const key=bindings[id]
+  if(!key||(lookup(key)?.mode||mode)==='binary')return false
+  return !homeFound||localKey(routed(id))||lookup(key)||state.lights.some(l=>l.id===id)
 })
 const make=id=>({id,on:true,level:100,color:null})
 const stops=i=>presets[i][1].split(' ').map((hex,j,a)=>({x:j/(a.length-1),c:'#'+hex}))
@@ -52,7 +51,7 @@ function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(
 function modal(title,html){let d=$('modal');d.innerHTML='<div class="line heading"><h2>'+esc(title)+'</h2>'+btn('close','Close','closeModal()')+'</div>'+html;if(!d.open)d.showModal();d.scrollTop=0}
 function closeModal(){$('modal').close()}
 $('modal').onclick=e=>{if(e.target===$('modal')&&e.target.getBoundingClientRect().left>e.clientX||e.target===$('modal')&&e.clientY<e.target.getBoundingClientRect().top)closeModal()}
-function info(){modal('Using LED Studio','<p><b>Room</b> plays one animation across all of your lights, the way you arranged them. Add lights, drag them into place, pick an animation and choose Play room. It keeps running after you close the app or restart it. When you choose Stop, each light goes back to what it was doing.</p><p><b>Light effect</b> is an animation for one light. Choose the light, design the effect and choose Save. Turn on runs it right away. If you change the light yourself while an effect is on, the effect stops.</p><p>With the LED Studio integration, everything you save is a switch in Home Assistant, for dashboards, voice and automations.</p><p>Save updates what you have open. Use the pencil to rename it or save a copy. Everything you save is listed under Saved.</p><p>Choose Scan lights to find your lights. Recognized models get their shape automatically. Tap a strip, then move its ends or drag a + handle to create a bend. Choose Shape to change the size and zones of a light everywhere it is used.</p><p>Tap a light in the list to give it a fixed color, or turn it off to leave it out. A room controls every light in it until you stop it. LED Studio picks a safe update speed for each light. Lights that use a cloud service update every 15 seconds.</p><p>Virtual lights only appear in the editor. Preview only blocks commands to your lights. To enable them, turn off preview_only in the app configuration and restart.</p>')}
+function info(){modal('Using LED Studio','<p><b>Room</b> plays one animation across all of your lights, the way you arranged them. Add lights, drag them into place, pick an animation and choose Play room. It keeps running after you close the app or restart it. When you choose Stop, each light goes back to what it was doing.</p><p><b>Light effect</b> is an animation for one light. Choose the light, design the effect and choose Save. Turn on runs it right away. If you change the light yourself while an effect is on, the effect stops.</p><p>With the LED Studio integration, everything you save is a switch in Home Assistant, for dashboards, voice and automations.</p><p>Save updates what you have open. Use the pencil to rename it or save a copy. Everything you save is listed under Saved.</p><p>Choose Scan lights to find your lights. Recognized models get their shape automatically. Tap a strip, then move its ends or drag a + handle to create a bend. Choose Shape to change the size and zones of a light everywhere it is used.</p><p>Tap a light in the list to give it a fixed color, or turn it off to leave it out. A room controls every light in it until you stop it. LED Studio picks a safe update speed for each light. Lights that use a cloud service update every 15 seconds.</p><p>Preview only blocks commands to your lights. To enable them, turn off preview_only in the app configuration and restart.</p>')}
 $('info').innerHTML=icon('info')+' Help';$('info').onclick=info
 const rgb=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),hex=a=>'#'+a.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')
 function sample(x){let a=state.colors,b=a.findIndex(t=>t.x>=x);if(b<0)return a.at(-1).c;if(!b)return a[0].c;let l=a[b-1],r=a[b],t=(x-l.x)/(r.x-l.x),q=rgb(r.c);return hex(rgb(l.c).map((v,i)=>v*(1-t)+q[i]*t))}
@@ -68,7 +67,7 @@ function bind(id,fn){let e=$(id),before;e.oninput=()=>{if(!before)before=snapsho
 function toolbar(){$('toolbar').innerHTML=btn('undo','Undo','historyStep(back,forward)',!back.length)+btn('redo','Redo','historyStep(forward,back)',!forward.length)+(openItem()?btn('edit','Rename or save as new','nameDialog()'):'')+'<button class="primary" onclick="saveDesign()">'+icon('save')+'<span>Save</span></button>'}
 function render(){
 prepareLayout()
-$('nav').innerHTML=['Studio','Saved','Devices'].map(n=>'<button class="'+(page===n?'active':'')+'" onclick="go(this.textContent)">'+icon(n)+n+'</button>').join('')
+$('nav').innerHTML=['Studio','Saved','Devices'].map(n=>'<button class="'+(page===n?'active':'')+'" onclick="visit(this.textContent)">'+icon(n)+n+'</button>').join('')
 $('studio').hidden=page!=='Studio';$('other').hidden=page==='Studio'
 updateStatus();if(page!=='Studio')return page==='Devices'?manager():collection()
 toolbar();modeUI()
@@ -87,13 +86,15 @@ paint();bar();motionUI()
 function paint(){
 let a=state.lights
 $('count').textContent=a.length
-$('members').innerHTML=a.map((l,i)=>{let d=data[l.id],o=output(i);return '<div class="member '+(selected===l.id?'focusLight':'')+'"><button class="grip" onpointerdown="take(event,'+l.id+')" onclick="selectFromList('+i+')" aria-label="Locate '+esc(d.name)+'" title="Drag onto canvas or tap to select">'+icon('grip')+'</button><button class="device" onclick="light('+i+')"><span class="orb" style="--c:'+(l.on?o.c:'#92919f')+'">'+icon(d.icon)+'</span><span><strong>'+esc(label(l))+'</strong><small>'+(bindings[l.id]?'Linked':'Virtual')+(l.path.length>1?' · '+(l.leds?l.leds+' LEDs':shapeLabels[l.kind])+' · '+l.zones+(l.zones===1?' zone':' zones'):'')+' · '+(!l.on?'Off':d.mode==='binary'?'On':Math.round(o.v)+'%')+'</small></span></button><button class="switch" role="switch" aria-label="Power for '+esc(d.name)+'" aria-checked="'+l.on+'" onclick="toggle('+i+')"></button></div>'}).join('')
+$('members').innerHTML=a.map((l,i)=>{let d=data[l.id],o=output(i);return '<div class="member '+(selected===l.id?'focusLight':'')+'"><button class="grip" onpointerdown="take(event,'+l.id+')" onclick="selectFromList('+i+')" aria-label="Locate '+esc(d.name)+'" title="Drag onto canvas or tap to select">'+icon('grip')+'</button><button class="device" onclick="light('+i+')"><span class="orb" style="--c:'+(l.on?o.c:'#92919f')+'">'+icon(d.icon)+'</span><span><strong>'+esc(label(l))+'</strong><small>'+(l.path.length>1?(l.leds?l.leds+' LEDs':shapeLabels[l.kind])+' · '+l.zones+(l.zones===1?' zone':' zones')+' · ':'')+(!l.on?'Off':d.mode==='binary'?'On':Math.round(o.v)+'%')+'</small></span></button><button class="switch" role="switch" aria-label="Power for '+esc(d.name)+'" aria-checked="'+l.on+'" onclick="toggle('+i+')"></button></div>'}).join('')
 draw();saveDraft()}
 function toggle(i){change(()=>state.lights[i].on=!state.lights[i].on)}
 function markers(){visible=!visible;render()}
 function expand(){large=!large;zoom=1;$('viewport').classList.toggle('expanded',large);document.body.style.overflow=large?'hidden':'';render()}
 document.addEventListener('keydown',e=>{if(!$('modal').open&&large&&e.key==='Escape')expand()})
 function go(p){if(large)expand();page=p;render();window.scrollTo(0,0)}
+// Results get old, so opening Devices looks for lights again.
+function visit(p){go(p);if(p==='Devices'&&Date.now()-scannedAt>30000)scan(true)}
 function bar(){
 $('paletteName').textContent=currentTitle()
 let e=$('bar');e.style.background='linear-gradient(to right,'+state.colors.map(s=>s.c+' '+s.x*100+'%').join(',')+')'
@@ -128,12 +129,12 @@ function tiles(id,n){let el=$(id);el.innerHTML=presets.slice(0,n).map(([name],i)
 function choose(i){closeModal();change(()=>{state.pal=i;state.colors=stops(i);state.motion=null;state.native=null})}
 function allPalettes(){modal('Palettes','<div class="collection" style="grid-template-columns:1fr 1fr" id="allTiles"></div>');tiles('allTiles',presets.length)}
 function option(name,sub,fn,on=false,ic='Lights'){return '<button class="option '+(on?'selected':'')+'" onclick="'+fn+'">'+icon(ic)+'<span>'+esc(name)+'<small>'+esc(sub)+'</small></span>'+(on?icon('check'):'')+'</button>'}
-function pickLights(){if(!myDevices().length)return imports();modal(editorMode==='room'?'Lights in this room':'Light for this effect','<p>'+(editorMode==='room'?'Choose which lights share this animation.':'Choose one light.')+'</p><div class="options">'+myDevices().map(d=>option(d.name,(bindings[d.id]||'Virtual')+' · '+profileSummary(profileFor(d.id)),'chooseLight('+d.id+')',state.lights.some(l=>l.id===d.id),d.icon)).join('')+'</div><div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>')}
+function pickLights(){if(!myDevices().length)return imports();modal(editorMode==='room'?'Lights in this room':'Light for this effect','<p>'+(editorMode==='room'?'Choose which lights share this animation.':'Choose one light.')+'</p><div class="options">'+myDevices().map(d=>option(d.name,bindings[d.id]+' · '+profileSummary(profileFor(d.id)),'chooseLight('+d.id+')',state.lights.some(l=>l.id===d.id),d.icon)).join('')+'</div><div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>')}
 function chooseLight(id){let i=state.lights.findIndex(l=>l.id===id),y=$('modal').scrollTop;change(()=>{state.group='Custom group';if(i<0){addLight(make(id));selected=id}else state.lights.splice(i,1)});pickLights();$('modal').scrollTop=y}
 function arrange(){modal('Palette mapping','<div class="options">'+Object.entries(fields).map(([k,name])=>option(name,'Across the whole layout','setField('+Object.keys(fields).indexOf(k)+')',!state.byOrder&&(state.field||'x')===k,'layers')).join('')+option('List order','Tap two lights below to swap their order.','setOrder(true)',!!state.byOrder,'order')+'</div><br><div class="options" id="orderList">'+state.lights.map((l,i)=>option((i+1)+' · '+data[l.id].name,output(i).c,'swap(this,'+i+')',false,data[l.id].icon)).join('')+'</div><div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>');editing=null}
 function swap(el,i){if(editing===null){editing=i;el.classList.add('selected');return}let a=state.lights;change(()=>{state.byOrder=true;[a[editing],a[i]]=[a[i],a[editing]]});arrange()}
 function light(i){let l=state.lights[i],d=data[l.id],o=output(i);selected=l.id;inspect();paint()
-modal(label(l),'<p>'+esc(bindings[l.id]?setupSummary(l.id):d.model)+' · '+(bindings[l.id]?'Linked':'Virtual')+'</p><button class="secondary full" onclick="configure('+i+')">Device settings</button><div class="line"><h3>Power</h3><button class="switch" role="switch" aria-label="Power" aria-checked="'+l.on+'" id="power"></button></div>'+
+modal(label(l),'<p>'+esc(setupSummary(l.id))+'</p><button class="secondary full" onclick="configure('+i+')">Device settings</button><div class="line"><h3>Power</h3><button class="switch" role="switch" aria-label="Power" aria-checked="'+l.on+'" id="power"></button></div>'+
 (d.mode!=='binary'?'<label class="field" for="dim">Relative brightness</label><div class="brightness">'+range('dim',l.level)+'<output id="dout">'+l.level+'%</output></div>':'<p>This light supports power only.</p>')+
 (d.mode==='white'?'<label class="field" for="kelvin">White temperature</label><div class="brightness">'+range('kelvin',o.k,2700,6500)+'<output id="kout">'+o.k+' K</output></div>':d.mode==='rgb'?'<label class="field" for="color">Individual color</label>'+picker(o.c):'')+
 '<div class="actions">'+(['rgb','white'].includes(d.mode)?'<button class="secondary" id="follow">Follow palette</button>':'')+'<button class="primary" onclick="closeModal()">Done</button></div>')

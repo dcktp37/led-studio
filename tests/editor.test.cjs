@@ -225,23 +225,25 @@ async function effects(){
   assert.equal(app.run('bindings[state.lights[0].id]'),'light.wall')
   assert.equal(app.get('linkIntro').hidden,true)
   assert.equal(calls.length,0)
-  // An older, unedited animation was saved automatically in alpha.3.
+  // Sample and virtual lights from older versions are gone. The design stays.
   const draft=JSON.parse(fs.readFileSync('tests/legacy-draft.json','utf8'))
-  workspace={rev:0,data:{ledDraft2:JSON.stringify(draft),ledScenesV1:JSON.stringify([{name:'Example',state:draft}])},preview:true}
+  const left={kind:'tv4',name:'Old lamp',mode:'rgb',zones:9,lan:'govee.old'}
+  workspace={rev:0,data:{ledDraft2:JSON.stringify(draft),ledExtras:'[1,0,2]',
+    deviceProfilesV1:JSON.stringify({0:left,14:left,16:left}),
+    ledScenesV1:JSON.stringify([{name:'Example',state:draft}])},preview:true}
   app=editor()
   await app.start()
-  assert.equal(app.run('state.lights.length'),0)
-  assert.equal(app.run('scenes[0].state.lights.length'),5)
-  // A user moved one placeholder. Keep the edited layout and offer removal.
-  draft.lights[0].path[0][0]=.43
-  workspace.data.ledDraft2=JSON.stringify(draft)
-  app=editor()
-  await app.start()
-  assert.equal(app.run('state.lights.length'),5)
-  assert.equal(app.get('oldExamples').hidden,false)
-  app.run('removeExamples();manualPicker()')
+  assert.equal(app.run('latestError'),'')
+  assert.equal(app.run('state.lights.length+scenes[0].state.lights.length+myDevices().length'),0)
+  assert.equal(app.run('Object.keys(profiles).length'),0)
+  assert.equal(app.run('state.colors.length'),draft.colors.length)
+  assert.equal(app.get('linkIntro').hidden,false)
+  assert.equal(app.get('tray').hidden,true)
+  app.run('manualPicker()')
   app.get('rows').onchange({target:{checked:true,value:'0'}})
   app.get('addSelected').onclick()
+  assert.equal(app.run('state.lights[0].id+profiles[14].kind'),'14point')
+  assert.equal(app.get('tray').hidden,false)
   await app.run('flushWorkspace()')
   assert.match(app.get('members').innerHTML,/Wall &lt;test&gt;/)
   await app.run('playDesign()')
@@ -277,7 +279,6 @@ async function effects(){
   assert.equal(app.run('bindings[state.lights[0].id]'),'light.wall')
   assert.equal(app.get('stream').hidden,false)
   assert.equal(app.get('linkIntro').hidden,true)
-  assert.equal(app.get('oldExamples').hidden,true)
   app.run("go('Devices');go('Saved');loadScene(0)")
   assert.equal(calls.length,0)
   await app.run('playDesign()')
@@ -306,7 +307,7 @@ async function effects(){
   app.run(`
     const link=(entity,extra={},light={})=>{
       directory.push({entity,name:entity,mode:'rgb',available:true,...extra})
-      const id=addModel(1)
+      const id=addModel()
       bindings[id]=entity
       profiles[id]={...profiles[state.lights[0].id],name:entity}
       state.lights.push({...structuredClone(state.lights[0]),id,...light})
@@ -441,8 +442,7 @@ async function effects(){
     go('Devices')
   `)
   assert.equal(app.get('other').innerHTML.match(/class="card scanRow"/g).length,4)
-  assert.match(app.get('other').innerHTML,/Saved outside this scan · 2/)
-  const scanHtml=app.get('other').innerHTML.split('<details id="outsideScan">')[0]
+  const scanHtml=app.get('other').innerHTML
   assert.doesNotMatch(scanHtml,/>Door</)
   assert.equal(scanHtml.match(/data-kind="strip"/g).length,2)
   assert.equal(scanHtml.match(/data-kind="wall"/g).length,1)
@@ -487,28 +487,39 @@ async function effects(){
     reconcileFixtures()
     const scanned=()=>scanInventory().entries.map(e=>e.device.entity).join()
   `)
-  // The hub copy can be dead. Offer the direct entry with its library shape,
-  // even when it does not answer or is offline.
-  assert.equal(app.run("scanned()"),'light.tv_2,light.bulb')
-  assert.equal(app.run("scanInventory().manual.map(duplicateReason).join('|')"),
-    'Same light as TV lights · GoveeLife|Group of Downlight|Hidden in Home Assistant')
-  assert.match(app.run("scanCard({device:native},0)"),/No LAN reply.*data-kind="tv4".*16 zones/)
+  // Only what is ready to use. A light that does not answer, is offline or
+  // comes from a hub that cannot tell stays under Choose manually.
+  assert.equal(app.run("scanned()"),'light.bulb')
+  const manual=()=>app.run("scanInventory().manual.map(d=>d.entity.slice(6)+': '+manualReason(d)).join('|')")
+  const others='|bathroom: Group of Downlight|spare: Hidden in Home Assistant'
+  assert.equal(manual(),'tv: Same light as TV lights · GoveeLife|'+
+    'tv_2: No LAN reply. Check its power and LAN Control in Govee Home.'+others)
   app.run("native.available=false")
+  assert.equal(manual(),'tv: Same light as TV lights · GoveeLife|tv_2: Unavailable'+others)
+  app.run("native.available=true;lanLights=[{entity:'govee.tv',name:'Govee H6199 · 5241',ip:'10.0.0.2',model:'H6199',mode:'rgb',available:true}]")
   assert.equal(app.run("scanned()"),'light.tv_2,light.bulb')
-  assert.match(app.run("scanCard({device:native},0)"),/Offline.*data-kind="tv4"/)
+  assert.match(app.run("scanCard(scanInventory().entries[0],0)"),/TV lights.*Govee LAN.*data-kind="tv4".*16 zones/)
+  app.run("lanLights=[]")
   // The same Govee light from a hub or Matter can have another name.
   app.run(`directory.push(home('porch','Porch','Hubitat',{model:'Govee v2 Color Lights 3 Driver'}),
-    home('side','Side','Matter',{model:'H6199'}),home('path','Path','Matter',{model:'H7075'}))`)
-  assert.equal(app.run("scanned()"),'light.tv_2,light.path,light.bulb')
+    home('side','Side','Matter',{model:'H6199'}),home('path','Path','Matter',{model:'H7075'}),
+    home('shower','Shower','Hubitat'),home('carport','Carport','Hue',{model:'Room'}))`)
+  assert.equal(app.run("scanned()"),'light.path,light.bulb')
   assert.equal(app.run("duplicateReason(lookup('light.porch'))+duplicateReason(lookup('light.path'))"),'Govee light already listed by GoveeLife')
-  app.run("directory.length-=3")
-  app.run("native.available=native.hidden=true")
-  assert.equal(app.run("scanned()"),'light.tv,light.bulb')
+  assert.match(manual(),/shower: Hubitat does not report.*carport: Hue room or zone/)
+  app.run("directory.length-=5")
+  app.run("native.hidden=true")
+  assert.equal(app.run("scanned()"),'light.bulb')
+  assert.match(manual(),/^tv: Hubitat does not report/)
   app.run("native.hidden=false")
   assert.match(app.run("scanCard({device:tv},0)"),/data-kind="tv4"/)
   app.run("updateLayout([{device:tv,checked:true}])")
   assert.equal(app.run("state.lights[0].kind+state.lights[0].zones"),'tv416')
   assert.equal(app.run("routed(state.lights[0].id)"),'light.tv')
+  // A saved light that Home Assistant removed is no longer offered.
+  assert.equal(app.run("myDevices().length"),1)
+  assert.equal(app.run("const placedTv=state.lights,known=directory;directory=[native];state.lights=[];myDevices().length"),0)
+  app.run("directory=known;state.lights=placedTv")
   // The entry in use wins, even over a direct route.
   app.run("lanLights=[{entity:'govee.tv',name:'Govee H6199 · 5241',ip:'10.0.0.2',model:'H6199',mode:'rgb',available:true}];reconcileFixtures()")
   assert.equal(app.run("routed(state.lights[0].id)"),'light.tv')

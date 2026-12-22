@@ -43,9 +43,10 @@ function filterControl(id){
   if(!directory.some(d=>['white','dim'].includes(d.mode)))return ''
   return '<label class="otherModes"><input type="checkbox" id="'+id+'" '+(includeWhite?'checked':'')+'>Include tunable whites and dimmers</label>'
 }
+const ready=e=>!!e.lan||visibleLight(e.device)
 function countLights(){
   const {entries,manual}=scanInventory()
-  connection=entries.filter(e=>e.lan||visibleLight(e.device)).length+' scanned · '+manual.filter(visibleLight).length+' manual'
+  connection=entries.filter(ready).length+' ready · '+manual.filter(visibleLight).length+' manual'
 }
 function setWhiteFilter(enabled){
   includeWhite=enabled
@@ -56,23 +57,23 @@ function setWhiteFilter(enabled){
 }
 function updateStatus(){
   if(!workspace)return
-  const linked=state.lights.filter(l=>bindings[l.id]).length
-  const ready=!lanScanning&&connection!=='Connecting',found=ready?fixtureList():[]
+  const scanned=!lanScanning&&connection!=='Connecting',found=scanned?scanInventory():{entries:[],manual:[]}
   const empty=!state.lights.length&&!state.photo
   const status=conflict?'Save conflict':dirty?'Pending save':saving?'Saving…':connection
-  elem('saved').textContent=status+' · '+linked+' linked here'
+  elem('saved').textContent=status+' · '+state.lights.length+' in layout'
   elem('haLights').textContent=page==='Devices'?'Back to Studio':'Scan lights'
-  elem('haLights').disabled=!ready
+  elem('haLights').disabled=!scanned
   elem('linkIntro').hidden=!empty
   const single=editorMode==='effect'
   elem('introTitle').textContent=single?'Choose a light':'Choose your lights'
-  elem('introHint').textContent=!ready?'Finding lights…':found.length?
-    (found.some(visibleLight)?(single?'Pick the light this effect is for.':'Choose lights and drag them into place. Known models are set up automatically.'):'No color lights detected. Open Scan lights to include tunable whites and dimmers.'):
-    connection==='Offline'?'Discovery failed. Check Logs, then try again.':'No compatible lights found. Switch-only lights are hidden.'
+  elem('introHint').textContent=!scanned?'Finding lights…':
+    found.entries.some(ready)?(single?'Pick the light this effect is for.':'Choose lights and drag them into place. Known models are set up automatically.'):
+    found.entries.length?'No color lights are ready. Open Scan lights to include tunable whites and dimmers.':
+    found.manual.length?'No lights are ready to use. Check their power, or choose one manually in Scan lights.':
+    homeFound?'No compatible lights found. Switch-only lights are hidden.':'Discovery failed. Check Logs, then try again.'
   elem('linkFirst').textContent='Scan lights'
-  elem('linkFirst').disabled=!ready
+  elem('linkFirst').disabled=!scanned
   elem('linkFirst').onclick=imports
-  elem('oldExamples').hidden=!state.lights.some(l=>isDemo(l.id))
   renderPlayback()
 }
 async function flushWorkspace(){
@@ -98,7 +99,7 @@ async function flushWorkspace(){
 }
 window.addEventListener('pagehide',()=>{if(workspace&&dirty&&!saving&&!conflict)flushWorkspace()})
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&workspace&&typeof storeLayout==='function'){storeLayout();flushWorkspace()}})
-let lanLights=[],lanScanning=false,lanMessage='',homeFound=false
+let lanLights=[],lanScanning=false,lanMessage='',homeFound=false,scannedAt=0
 function localKey(key){return typeof key==='string'&&key.startsWith('govee.')}
 function routed(id){return profiles[id]?.lan||bindings[id]}
 function lookup(key){return (localKey(key)?lanLights:directory).find(d=>d.entity===key)}
@@ -119,18 +120,13 @@ async function scan(refresh=false){
   lanLights=lan.value||[]
   lanMessage=lan.reason?.message||''
   lanScanning=false
+  scannedAt=Date.now()
   reconcileFixtures()
   countLights()
   if(home.status==='rejected')reportError('Discovery failed. '+home.reason.message+' · Home Assistant lights unavailable.')
   else if(latestError.startsWith('Discovery'))reportError('')
   render()
   syncItems()
-}
-function removeExamples(){
-  change(()=>{
-    state.lights=state.lights.filter(l=>!isDemo(l.id))
-    state.group='My layout'
-  })
 }
 function imports(){
   if(!workspace)return location.reload()
@@ -144,13 +140,13 @@ function manualPicker(){
   const active=new Set(state.lights.map(l=>bindings[l.id]))
   const checked=new Set(active)
   const single=editorMode==='effect'
-  modal('Choose manually','<p>Home Assistant entities missing from the scan. '+(single?'Choose one light.':'Choose only one route per physical light.')+' Unavailable entities cannot be added.</p><button class="bare" id="rescan">Refresh discovery</button>'+filterControl('pickerWhite')+'<input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">'+(single?'Use this light':'Update layout')+'</button></div>')
+  modal('Choose manually','<p>Lights that the scan could not confirm, or that would control the same light twice. '+(single?'Choose one light.':'Choose only one route per physical light.')+' Unavailable entities cannot be added.</p><button class="bare" id="rescan">Refresh discovery</button>'+filterControl('pickerWhite')+'<input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">'+(single?'Use this light':'Update layout')+'</button></div>')
   const list=elem('rows')
   function drawChoices(){
     const query=(elem('findLight').value||'').trim().toLowerCase()
     list.innerHTML=devices.map((d,i)=>{
       if(!visibleLight(d)||!(d.name+' '+d.entity+' '+(d.model||'')+' '+fixtureDescription(d)).toLowerCase().includes(query))return ''
-      const selected=checked.has(d.entity),reason=duplicateReason(d)
+      const selected=checked.has(d.entity),reason=d.available?manualReason(d):duplicateReason(d)
       return '<label class="haLight"><input type="checkbox" value="'+i+'" '+(selected?'checked':d.available?'':'disabled')+'><span>'+esc(d.name)+'<small>'+esc(d.entity)+'</small><small>'+esc(fixtureDescription(d))+' · '+(!d.available?'Unavailable':d.on==null?'Found':d.on?'On':'Off')+'</small>'+(reason?'<small>'+esc(reason)+'</small>':'')+'</span></label>'
     }).join('')||'<p>'+(query?'No matching lights.':devices.length?'No color lights found. Try including tunable whites and dimmers.':'No other compatible Home Assistant entities.')+'</p>'
     list.scrollTop=0
@@ -185,7 +181,7 @@ function updateLayout(choices){
     if(!checked||!['rgb','white','dim'].includes(d.mode))continue
     let id=ids.get(d.entity)
     if(id===undefined){
-      id=addModel(d.mode==='white'?2:1)
+      id=addModel()
       bindings[id]=d.entity
       ids.set(d.entity,id)
       const kind='point'
@@ -249,7 +245,7 @@ const plural=(n,word)=>n+' '+word+(n===1?'':'s')
 function renderPlayback(){
   const active=running.active,restoring=running.tracks.filter(t=>t.state==='restoring')
   const stream=elem('stream')
-  stream.hidden=page!=='Studio'||!state.lights.some(l=>routed(l.id))
+  stream.hidden=page!=='Studio'||!state.lights.length
   stream.disabled=busy||starting||lanScanning
   stream.textContent=starting?'Starting…':workspace.preview?'Preview only · Setup':
     isPlaying(designId())?'Update lights':editorMode==='room'?'Play room':'Turn on'
@@ -278,7 +274,7 @@ function runSummary(run){
   const failing=running.tracks.filter(t=>t.item===run.id&&t.state==='retrying').length
   // A light effect waits while a room is using its light.
   const taken=run.kind==='effect'&&running.active.some(r=>r.kind==='room'&&run.lights.every(key=>r.lights.includes(key)))
-  const device=run.kind==='effect'&&myDevices().find(d=>routed(d.id)===run.lights[0])
+  const device=run.kind==='effect'&&data.find(d=>bindings[d.id]&&routed(d.id)===run.lights[0])
   return taken?'waiting for the room':(device?'on for '+device.name:'playing on '+plural(run.lights.length,'light'))+
     (failing?' · '+failing+' not responding':'')
 }

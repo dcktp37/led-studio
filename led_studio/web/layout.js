@@ -11,29 +11,27 @@ let editorMode='room',drafts={}
 const clamp=(n,a,b)=>Math.max(a,Math.min(n,b)),dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])
 const here=()=>state.lights.findIndex(l=>l.id===selected)
 const midX=l=>l.path?l.path.reduce((s,p)=>s+p[0],0)/l.path.length:.5
-const starter={0:[[.123,.5]],1:[[.5,.425]],13:[[.246,.82],[.754,.82]],3:[[.852,.713]],4:[[.868,.254]]}
-const types=[['Strip','strip','Pixel strip','rgb'],['Bulb','Lights','RGB bulb','rgb'],['White','pendant','Tunable white','white']]
 try{
-let extras=JSON.parse(workspaceStore.getItem('ledExtras')||'[]')
-for(let n of extras)if(types[n])addModel(n)
-let draft=JSON.parse(workspaceStore.getItem('ledDraft2'))
-if(draft&&draft.lights.every(l=>data[l.id])){state=tidy(draft);selected=null}
+for(const item of scenes)if(item.state)tidy(item.state)
+const draft=JSON.parse(workspaceStore.getItem('ledDraft2'))
+if(draft)state=tidy(draft)
 }catch{}
-// Versions before 0.4 stored playback rules in every design.
+// Older versions stored playback rules and lights that do not exist.
 function tidy(design){
+design.lights=design.lights.filter(l=>bindings[l.id])
 delete design.sceneKey;delete design.rejoin
 for(const l of design.lights)delete l.rejoin
 return design}
 function addLight(l){if(editorMode==='effect')state.lights=[l];else state.lights.push(l)}
-function addModel(n){
-let [name,icon,model,mode]=types[n],id=data.length
-data.push({id,name:name+' '+(data.filter(d=>d.template===n).length+1),icon,model,mode,example:true,links:'Virtual',template:n})
+function addModel(){
+const id=data.length
+data.push(entry(id))
 return id}
 function saveDraft(){
 clearTimeout(saveTimer)
 saveTimer=setTimeout(storeLayout,130)}
 function storeLayout(){
-try{workspaceStore.setItem('ledExtras',JSON.stringify(data.slice(legacyCount).map(d=>d.template)))
+try{
 const effect=editorMode==='effect'?state:drafts.effect
 if(editorMode==='room')workspaceStore.setItem('ledDraft2',snapshot())
 if(effect)workspaceStore.setItem('effectDraftV1',JSON.stringify({open:editorMode==='effect',state:effect}))}
@@ -42,9 +40,8 @@ window.addEventListener('pagehide',storeLayout)
 function label(l){return data[l.id].name}
 function initLight(l,i){
 let n=state.lights.length,x=n===1?.5:.17+.66*(i%3)/2,y=n<=3?.47:.2+.6*Math.floor(i/3)/Math.max(1,Math.ceil(n/3)-1)
-let initial=state.group==='Living room'&&starter[l.id]
-if(!l.path)l.path=structuredClone(initial||[[x,y]])
-syncLight(l,!!initial)
+if(!l.path)l.path=[[x,y]]
+syncLight(l)
 }
 function prepareLayout(){
 state.lights.forEach(initLight)
@@ -57,7 +54,8 @@ function clearCanvas(){closeModal();change(()=>{state.savedId=newId();state.grou
 function layoutTools(){
 $('background').innerHTML=icon('photo')+(state.photo?'Photo':'Add photo')
 $('viewtools').innerHTML=btn('minus','Zoom out','scaleView(-.5)',zoom<=1)+'<button class="zoomValue" title="Fit layout" onclick="scaleView(1-zoom)">'+Math.round(zoom*100)+'%</button>'+btn('plus','Zoom in','scaleView(.5)',zoom>=4)+btn(visible?'eye':'hide',visible?'Hide labels':'Show labels','markers()')+btn(large?'close':'expand',large?'Exit full screen':'Full screen','expand()')
-$('tray').innerHTML='<small>Virtual</small>'+types.map(([n,ic],i)=>'<button onpointerdown="take(event,null,'+i+')" onclick="tapTemplate(event,'+i+')">'+icon(ic)+n+'</button>').join('')+'<button onclick="pickLights()">'+icon('plus')+'Existing</button>'
+$('tray').hidden=!myDevices().length
+$('tray').innerHTML='<button onclick="pickLights()">'+icon('plus')+'Your lights</button>'
 fit();inspect()}
 function cycleDirection(){
   const keys=Object.keys(fields)
@@ -67,12 +65,12 @@ function cycleDirection(){
 function inspect(){
   const i=here(),l=state.lights[i],el=$('inspector')
   if(!l){
-    el.innerHTML='<span>'+(state.lights.length?'Drag a light into place or tap to adjust it.':'Add a light or try a virtual device.')+'</span>'
+    el.innerHTML='<span>'+(state.lights.length?'Drag a light into place or tap to adjust it.':'Choose Scan lights to add a light.')+'</span>'
     return
   }
-  const profile=profileFor(l.id),linked=!!bindings[l.id]
+  const profile=profileFor(l.id)
   const zoneCount=l.zones>1, mapped=!!profile.zoneLinks
-  const hint=localKey(routed(l.id))?'Govee LAN · '+l.zones+' samples':!zoneCount?bindings[l.id]||'Virtual':l.zones+' zones · '+(!linked?'Preview':mapped?'Separate outputs':'One output')
+  const hint=localKey(routed(l.id))?'Govee LAN · '+l.zones+' samples':!zoneCount?bindings[l.id]:l.zones+' zones · '+(mapped?'Separate outputs':'One output')
   const removable=l.kind==='strip'&&activeBend>0&&activeBend<l.path.length-1
   const suggestion=suggestedKind(lookup(routed(l.id)))
   const name=suggestion&&l.kind==='point'?'Shape · '+shapeLabels[suggestion]:'Shape'
@@ -84,7 +82,7 @@ function inspect(){
     (zoneCount?'<div class="sampling"><button onclick="cycleDirection()" id="canvasDirection">Gradient · '+(l.lengthMode?'Along device':state.byOrder?'List order':fields[state.field||'x'])+' ↻</button>'+
       (l.color?'<button onclick="light('+i+')">Fixed color</button>':'')+'</div><div id="samples" aria-label="Live zone colors">'+
       Array.from({length:Math.min(l.zones,32)},(_,j)=>'<span data-z="'+j+'">'+(j+1)+'</span>').join('')+
-      (l.zones>32?'<small>…</small>':'')+(linked&&!mapped?'<span class="sent">'+(profile.sampleZone==null?'Blend':'Use '+(profile.sampleZone+1))+'</span>':'')+'</div>':'')
+      (l.zones>32?'<small>…</small>':'')+(!mapped?'<span class="sent">'+(profile.sampleZone==null?'Blend':'Use '+(profile.sampleZone+1))+'</span>':'')+'</div>':'')
 }
 function deleteBend(){change(()=>{state.lights[here()].path.splice(activeBend,1);activeBend=null})}
 function removeLight(){if(here()>=0)change(()=>{state.lights.splice(here(),1);selected=null;state.group='My layout'})}
@@ -174,9 +172,7 @@ if(l.kind==='strip'&&j&&dist(p,pts[j-1])>60){let m=p.map((v,k)=>(v+pts[j-1][k])/
 }
 ctx.restore()
 if(visible){
-let center=strip?linePoint(pts,.5):pts[0],name=label(l)
-if(w<530&&!bindings[l.id])name=name.replace('TV backlight','TV').replace('Table lamp','Lamp')
-let t=(bindings[l.id]?'':'Virtual · ')+name+(strip&&l.leds?' · '+l.leds+' LEDs':''),size=w<530?12:13
+let center=strip?linePoint(pts,.5):pts[0],t=label(l)+(strip&&l.leds?' · '+l.leds+' LEDs':''),size=w<530?12:13
 ctx.font='550 '+size+'px system-ui'
 let length=Math.min(w-6,ctx.measureText(t).width+20),x=clamp(center[0],length/2+2,w-length/2-2),y=clamp(center[1]+(wall?(center[1]<h/2?1:-1)*(Math.abs(pts[1][1]-pts[0][1])/2+32):strip?(center[1]<h*.5?-32:32):36),15,h-15)
 ctx.fillStyle=sel?'#322943f5':'#1f1f29ed';ctx.beginPath();ctx.roundRect(x-length/2,y-13,length,26,8);ctx.fill();ctx.lineWidth=1;ctx.strokeStyle=sel?'#ae92e7':'#ffffff1f';ctx.stroke();text(t,x,y,sel?'#e7dbff':'#e0dfe7',size);targets.push({i,rect:[x,y,length]})
@@ -217,17 +213,16 @@ draw()}
 canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
 if(!gesture||e.pointerId!==gesture.id)return
 let {old,moved}=gesture;gesture=null;if(moved)record(old);render()}
-function place(id,n,p){
+function place(id,p){
 record();let l=state.lights.find(a=>a.id===id)
-if(!l){if(id===null)id=addModel(n);l=make(id);state.group='My layout';addLight(l);initLight(l,state.lights.length-1)}
+if(!l){l=make(id);state.group='My layout';addLight(l);initLight(l,state.lights.length-1)}
 if(!p&&editorMode==='effect')p=[.5,.47]
 if(!p){let k=state.lights.length-1;p=[.5+(k%3-1)*.055,.31+.135*(k%4)]}
 let mid=center(l.path);l.path=translate(l.path,p[0]-mid[0],p[1]-mid[1]);selected=id;activeBend=null;render();storeLayout()}
-function tapTemplate(e,n){if(e.detail===0)place(null,n)}
-function take(e,id,n){
+function take(e,id){
 if(gesture||e.button!==0)return
 let el=e.currentTarget,ghost=document.createElement('div'),moved=false,x=e.clientX,y=e.clientY
-ghost.id='ghost';ghost.textContent=id===null?types[n][0]:data[id].name
+ghost.id='ghost';ghost.textContent=data[id].name
 el.setPointerCapture(e.pointerId)
 el.onpointermove=ev=>{if(ev.pointerId!==e.pointerId||!moved&&Math.hypot(ev.clientX-x,ev.clientY-y)<5)return
 moved=true;document.body.appendChild(ghost);ghost.style.left=ev.clientX+'px';ghost.style.top=ev.clientY+'px'}
@@ -235,9 +230,9 @@ el.onpointerup=el.onpointercancel=el.onlostpointercapture=ev=>{
 if(ev.pointerId!==e.pointerId)return
 el.onpointermove=el.onpointerup=el.onpointercancel=el.onlostpointercapture=null;ghost.remove()
 if(ev.type!=='pointerup')return
-if(!moved){if(id===null)place(null,n);return}
+if(!moved)return
 let [a,b]=position(ev),r=stage.getBoundingClientRect()
-if(a>=0&&a<=board.clientWidth&&b>=0&&b<=board.clientHeight&&ev.clientX>=r.left&&ev.clientX<=r.right&&ev.clientY>=r.top&&ev.clientY<=r.bottom)place(id,n,[a/board.clientWidth,b/board.clientHeight])
+if(a>=0&&a<=board.clientWidth&&b>=0&&b<=board.clientHeight&&ev.clientX>=r.left&&ev.clientX<=r.right&&ev.clientY>=r.top&&ev.clientY<=r.bottom)place(id,[a/board.clientWidth,b/board.clientHeight])
 else toast('Drop inside the canvas')}}
 function photos(op,key,value){return new Promise((resolve,reject)=>{
 let request=indexedDB.open('studio-backgrounds',1)
