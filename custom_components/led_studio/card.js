@@ -1,4 +1,6 @@
 // Loaded as a frontend module by the integration. No third-party scripts.
+// Color and brightness go straight to the light. Each effect saved in LED
+// Studio is a switch that lists its lights.
 const tag = 'led-studio-card'
 const modes = new Set(['rgb', 'rgbw', 'rgbww', 'hs', 'xy'])
 const eligible = s => s?.entity_id.startsWith('light.') &&
@@ -20,7 +22,6 @@ class StudioCard extends HTMLElement {
   }
   constructor() {
     super()
-    this.seq = 0
     this.attachShadow({mode:'open'}).innerHTML = `
     <style>
       :host{display:block;color:var(--primary-text-color);--ink:var(--secondary-text-color);
@@ -65,39 +66,31 @@ class StudioCard extends HTMLElement {
     const el = this.el = id => this.shadowRoot.getElementById(id)
     this.fields = this.shadowRoot.querySelector('fieldset')
     el('source').onchange = e => {this.select(e.target.value);this.update()}
-    const manual = data => this.request({manual:data})
-    el('power').onclick = () => manual({power:this.state.state==='on'?'off':'on'})
+    const light = (service,data) => this.call('light',service,{entity_id:this.source,...data})
+    const turnOn = data => light('turn_on',data)
+    el('power').onclick = () => light(this.state.state==='on'?'turn_off':'turn_on')
     el('brightness').oninput = e => el('level').textContent=e.target.value+'%'
-    el('brightness').onchange = e => manual({brightness_pct:+e.target.value})
+    el('brightness').onchange = e => turnOn({brightness_pct:+e.target.value})
     el('white').oninput = e => el('kelvin').textContent=e.target.value+' K'
-    el('white').onchange = e => manual({color_temp_kelvin:+e.target.value})
-    el('color').onchange = e => manual({rgb_color:e.target.value.slice(1).match(/../g).map(v=>parseInt(v,16))})
+    el('white').onchange = e => turnOn({color_temp_kelvin:+e.target.value})
+    el('color').onchange = e => turnOn({rgb_color:e.target.value.slice(1).match(/../g).map(v=>parseInt(v,16))})
     el('effect').onchange = e => {
-      const [type,name] = JSON.parse(e.target.value)
-      if (type==='native') manual({effect:name})
-      else this.request({effect:name})
+      const [type,value] = JSON.parse(e.target.value)
+      if (type==='native') turnOn({effect:value})
+      else if (value) this.call('switch','turn_on',{entity_id:value})
+      else {
+        const on=this.effects.filter(s=>s.state==='on').map(s=>s.entity_id)
+        if (on.length) this.call('switch','turn_off',{entity_id:on})
+        else if (this.state.attributes.effect_list?.includes('None')) turnOn({effect:'None'})
+        else this.renderEffects()
+      }
     }
   }
-  connectedCallback() {
-    this.update()
-    this.timer = setInterval(()=>{if(!document.hidden && this.visible)this.request()},15000)
-    this.observer = new IntersectionObserver(([entry])=>{
-      this.visible=entry.isIntersecting
-      if(this.visible)this.request()
-    })
-    this.observer.observe(this)
-  }
-  disconnectedCallback() {
-    clearInterval(this.timer)
-    this.observer?.disconnect()
-    this.select(this.source)
-  }
+  connectedCallback() {this.update()}
   select(source) {
-    this.seq++
     this.source=source
-    this.info=null
-    this.busy=false
     this.state=null
+    this.shown=null
     this.el('error').textContent=''
     this.fields.disabled=this.el('power').disabled=true
   }
@@ -119,17 +112,23 @@ class StudioCard extends HTMLElement {
       el('source').value=this.source||''
     }
     const s=states[this.source]
-    if (this.state===s && this.info) return
+    const mine=Object.values(states).filter(v=>v.attributes.led_studio && v.attributes.lights?.includes(this.source))
+    if (this.shown && [s,...mine].every((v,i)=>v===this.shown[i]) && this.shown.length===mine.length+1) return
+    this.shown=[s,...mine]
     this.state=s
+    this.effects=mine.filter(v=>v.attributes.led_studio==='effect' && v.state!=='unavailable')
+      .sort((a,b)=>a.attributes.friendly_name.localeCompare(b.attributes.friendly_name))
+    this.room=mine.find(v=>v.attributes.led_studio==='room' && v.state==='on')
     el('title').textContent=s?title(s):this.source||'LED Studio'
     if (!eligible(s)||!['on','off'].includes(s.state)) {
-      this.select(this.source)
-      el('status').textContent=!eligible(s)?'Choose an original color light':'Unavailable'
+      this.fields.disabled=el('power').disabled=true
+      el('status').textContent=!eligible(s)?'Choose a color light':'Unavailable'
       el('power').textContent='—'
       el('power').setAttribute('aria-pressed','false')
       return
     }
     const a=s.attributes
+    this.fields.disabled=el('power').disabled=false
     el('power').textContent=s.state==='on'?'On':'Off'
     el('power').setAttribute('aria-pressed',String(s.state==='on'))
     if (a.rgb_color && !el('color').matches(':focus')) el('color').value=color(a.rgb_color)
@@ -145,53 +144,39 @@ class StudioCard extends HTMLElement {
       el(id).value=value
       el(label).textContent=value+suffix
     }
-    if(!this.info)this.request()
-    else this.renderEffects()
+    this.renderEffects()
   }
   renderEffects() {
-    const el=this.el, {effects,mode,waiting}=this.info, room=mode==='Room'
-    const a=this.state.attributes
-    const native=a.effect_list||[]
-    // During a room animation the menu shows what this light returns to.
-    const selected=mode==='Manual'&&native.includes(a.effect)?['native',a.effect]:['studio',room?waiting||'Manual':mode]
-    const menu=el('effect')
-    const key=JSON.stringify([effects,native])
+    const el=this.el, a=this.state.attributes, menu=el('effect')
+    const native=a.effect_list||[], playing=this.effects.find(s=>s.state==='on')
+    const name=s=>title(s).replace(/^LED Studio /,'')
+    const groups=[['studio','LED Studio',[['','No effect'],...this.effects.map(s=>[s.entity_id,name(s)])]],
+      ['native','Device effects',native.filter(v=>v!=='None').map(v=>[v,v])]]
+    const key=JSON.stringify(groups)
     if(key!==this.menu){
       this.menu=key
       menu.replaceChildren()
-      for(const [type,label,names] of [['studio','LED Studio',['Manual',...effects]],['native','Device effects',native]]){
-        if(!names.length)continue
+      for(const [type,label,choices] of groups){
+        if(!choices.length)continue
         const group=document.createElement('optgroup')
         group.label=label
-        group.append(...names.map(name=>option(JSON.stringify([type,name]),type==='studio'&&name==='Manual'?'No effect':name)))
+        group.append(...choices.map(([value,text])=>option(JSON.stringify([type,value]),text)))
         menu.append(group)
       }
     }
-    menu.value=JSON.stringify(selected)
-    el('status').textContent=room?'Room is playing · stop it in LED Studio':mode==='Manual'?'':mode
+    const own=!playing&&!this.room&&native.includes(a.effect)&&a.effect!=='None'
+    menu.value=JSON.stringify(own?['native',a.effect]:['studio',playing?.entity_id||''])
+    el('status').textContent=this.room?name(this.room)+' is playing':playing?name(playing):''
   }
-  async request(change) {
-    // A user command supersedes a pending status read. Its late response is ignored.
-    if(!this.state || !this.isConnected || (this.busy && (!change || this.busy==='write')))return
-    this.busy=change?'write':'read'
-    const seq=++this.seq
-    if(change)this.fields.disabled=this.el('power').disabled=true
+  async call(domain,service,data) {
+    const source=this.source
+    this.el('error').textContent=''
     try {
-      const {response}=await this.ha.callWS({type:'call_service',domain:'led_studio',
-        service:change?'control':'describe',service_data:{source:this.source,...change},return_response:true})
-      if(seq!==this.seq)return
-      this.info=response
-      this.renderEffects()
-      this.el('error').textContent=''
+      await this.ha.callService(domain,service,data)
     } catch(e) {
-      if(seq!==this.seq)return
-      this.el('error').textContent=e.message||'Check the LED Studio integration.'
-      if(this.info)this.renderEffects()
-    } finally {
-      if(seq===this.seq){
-        this.busy=false
-        this.fields.disabled=this.el('power').disabled=!this.info
-      }
+      if(source!==this.source)return
+      this.el('error').textContent=e.message||'Home Assistant could not do that.'
+      if(this.state)this.renderEffects()
     }
   }
 }

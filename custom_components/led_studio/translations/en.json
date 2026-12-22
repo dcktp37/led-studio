@@ -3,11 +3,11 @@
     "step": {
       "user": {
         "title": "Set up LED Studio",
-        "description": "Use all compatible color lights, including lights you add later. No new light entities are created. Add the LED Studio card to a dashboard to turn saved effects on and off."
+        "description": "Rooms and effects that you save in the LED Studio app become switches here. Add the LED Studio card to a dashboard to choose an effect per light."
       }
     },
     "abort": {
-      "already_configured": "LED Studio is already set up for all your lights."
+      "already_configured": "LED Studio is already set up."
     }
   }
 }

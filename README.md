@@ -2,8 +2,8 @@
 
 A touch-friendly Home Assistant app that does two things:
 
-- **Room** plays one animation across all of your lights, the way you arranged them on the canvas. Choose **Play room** and close the app. It keeps running until you choose **Stop**.
-- **Light effect** saves an animation to one light. Turn it on and off later from a dashboard or an automation.
+- **Room** plays one animation across all of your lights, the way you arranged them on the canvas. Choose **Play room** and close the app. When you choose **Stop**, each light goes back to what it was doing.
+- **Light effect** saves an animation to one light. Turn it on and off later from the app, a dashboard, voice or an automation.
 
 Both use the same editor: scan for lights, drag them onto a blank grid or room photo, and pick an animation.
 
@@ -22,13 +22,13 @@ See [first run and troubleshooting](led_studio/DOCS.md) for linking devices, tes
 
 The app uses host networking for Govee multicast discovery. Its web UI binds only to the Supervisor bridge on HAOS. Use a trusted LAN. Govee LAN packets are unauthenticated.
 
-## Integration for light effects
+## Add the integration
 
-Install the [LED Studio integration](https://my.home-assistant.io/redirect/marketplace_repository/?owner=dcktp37&repository=led-studio&category=integration) from **Settings → Marketplace → Add from link** on Home Assistant 2026.11 or newer. Enter `https://github.com/dcktp37/led-studio` and choose **Integration** if prompted. On older releases, use HACS custom repositories.
+The app plays everything by itself. The LED Studio integration adds a switch to Home Assistant for each room and effect you save, plus a dashboard card. It also tells the app when you change a light yourself, so an effect can stop.
 
-Room works without it. Light effects need it, because the integration keeps your saved effects and plays them.
+Install the [LED Studio integration](https://my.home-assistant.io/redirect/marketplace_repository/?owner=dcktp37&repository=led-studio&category=integration) from **Settings → Marketplace → Add from link** on Home Assistant 2026.11 or newer. Enter `https://github.com/dcktp37/led-studio` and choose **Integration** if prompted. On older releases, use HACS custom repositories. Home Assistant 2026.3 or newer is required. Then set it up once under **Devices & services**.
 
-Set it up once under **Devices & services**. Add the **LED Studio** card to a dashboard to turn saved effects on and off. It works with every compatible color light, including lights you add later. If you are updating from 0.3 or earlier, update both the app and the integration, then restart Home Assistant Core. See [Light effects](led_studio/DOCS.md#light-effects) and [Updating from 0.3 or earlier](led_studio/DOCS.md#updating-from-03-or-earlier).
+See [Use it in Home Assistant](led_studio/DOCS.md#use-it-in-home-assistant). If you already have LED Studio, read [Updating from 0.3 or earlier](led_studio/DOCS.md#updating-from-03-or-earlier) first.
 
 ## Current scope
 
@@ -36,8 +36,8 @@ Set it up once under **Devices & services**. Add the **LED Studio** card to a da
 - Discover color lights by their reported capabilities. Optionally include tunable whites and dimmers. Switch-only entities stay out of discovery.
 - Choose a bulb, strip, bar, three-band wall light or TV outline. Each zone samples the shared canvas. Send a blend, follow one sample, or assign a separate Home Assistant color entity per zone.
 - Save rooms and light effects in the app. Photos stay in the browser.
-- Play up to eight lights at once. LED Studio picks an update speed for each one. Lights controlled through Home Assistant change color at most twice a second, and Govee, GoveeLife and Tuya cloud lights every 15 seconds.
-- Save an effect to any color light controlled through Home Assistant. Lights on direct Govee LAN and fixtures with separate zone entities cannot have saved effects yet.
+- Play up to 24 lights at once. LED Studio picks an update speed for each one. Lights controlled through Home Assistant change color at most twice a second, and Govee, GoveeLife and Tuya cloud lights every 15 seconds.
+- Save an effect to any linked light with color or white control, including lights on direct Govee LAN and fixtures with separate zone entities.
 - Import WLED preset files, preview supported effects and export an approximate native command. Direct slot recall requires a reachable controller and browser permission.
 
 Automatically merging devices with no shared identifier, native HA scene creation, per-pixel hardware output and automatic WLED preset writes are outside this alpha.

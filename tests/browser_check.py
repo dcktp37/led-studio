@@ -8,6 +8,7 @@ from threading import Thread
 from unittest.mock import patch
 from playwright.sync_api import sync_playwright
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from test_playback import FakeCompanion
 from test_server import FakeCore, row, s
 import json
 
@@ -16,17 +17,25 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     ha.states.extend(row('fixture_'+str(i), 'rgb', 'unavailable' if i<6 else 'off') for i in range(29))
     ha.models = [["light.fixture_8","Outdoor Wall Light","H7075"]]
     path = Path(root)
-    (path / 'options.json').write_text('{"preview_only":false,"log_level":"debug"}')
     http = s.ThreadingHTTPServer(("127.0.0.1", 0), s.Handler)
-    http.studio = s.Studio(path, ha)
+
+    def launch(folder, core, preview=False):
+        """Swap in another app. Its player keeps running, so stop the last one."""
+        if hasattr(http, "studio"):
+            http.studio.close()
+        (path / folder).mkdir(exist_ok=True)
+        (path / folder / 'options.json').write_text(json.dumps({"preview_only":preview,"log_level":"debug"}))
+        http.studio = s.Studio(path / folder, core)
+        http.studio.begin()
+
+    # Fresh preview-only install, with the same count as a multi-integration home.
+    launch('fresh', ha, preview=True)
     Thread(target=http.serve_forever, daemon=True).start()
     browser = pw.chromium.launch(executable_path=os.environ.get("CHROMIUM"))
     page = browser.new_page(viewport={"width":390,"height":844}, has_touch=True, is_mobile=True)
     errors = []
     page.set_default_timeout(4000)
     page.on("pageerror", lambda e: (errors.append(str(e)),print("Page error", e.stack)))
-    # Fresh preview-only install, with the same count as a multi-integration home.
-    http.studio.preview = True
     page.goto("http://127.0.0.1:%d/" % http.server_port)
     page.wait_for_selector("#saved:has-text('0 scanned · 31 manual · 0 linked here')")
     assert page.is_visible("#linkFirst") and not page.is_visible("#stream")
@@ -113,8 +122,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     ha.states += [row(name, 'rgb') for name in segments]
     ha.models = [['light.'+name,'Outdoor Wall Light','H7075','one-device',[], '']
                  for name in ['fixture_8', *segments]]
-    http.studio = s.Studio(path / 'model',ha)
-    http.studio.preview = False
+    launch('model', ha)
     page = browser.new_page(viewport={"width":390,"height":844}, has_touch=True, is_mobile=True)
     page.set_default_timeout(5000)
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -136,7 +144,8 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.wait_for_function("running.tracks.every(t=>t.accepted>0)")
     assert {p['entity_id'] for _,p in ha.calls} == {'light.'+name for name in segments}
     assert len({tuple(p['rgb_color']) for _,p in ha.calls[:3]})==3
-    page.click("#stopStream")
+    page.wait_for_selector("#stream:has-text('Update lights')")
+    page.click("#playStatus .danger")
     page.wait_for_selector("#playStatus",state="hidden")
     ha.calls.clear()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -144,8 +153,9 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     ha.models, ha.states = original_models, original_states
     # A light effect is saved to one light without starting playback or
     # touching the room that was open before.
-    http.studio = s.Studio(path / 'effect',ha)
-    http.studio.preview = False
+    home = FakeCompanion()
+    home.states, home.installed = ha.states, False
+    launch('effect', home)
     page = browser.new_page(viewport={"width":390,"height":844}, has_touch=True, is_mobile=True)
     page.set_default_timeout(5000)
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -162,55 +172,58 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     assert page.locator(".haLight input:checked").count()==1
     page.click("#addSelected")
     assert page.locator("#members .member").count()==1
-    page.wait_for_selector("#stream:has-text('Try on light')")
-    page.wait_for_selector("#modeHint.problem:has-text('Install or update')")
+    page.wait_for_selector("#stream:has-text('Turn on')")
+    page.wait_for_selector("#modeHint.problem:has-text('Install the LED Studio integration')")
     page.wait_for_function("!dirty && !saving")
-    ha.services = [{"domain":"led_studio","services":dict.fromkeys(
-        ["publish_effect","remove_effect","control","room_frame","room_release"],{})}]
+    home.installed = True
+    launch('effect', home)
     page.reload()
     page.wait_for_selector("#modeHint:not(.problem):has-text('one light')")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.click("#toolbar .primary")
     page.fill("#name","Shower rainbow")
     page.click("#saveForm .primary")
-    page.wait_for_selector("#toast:has-text('Saved to Fixture & <wall>')")
-    assert len(ha.calls)==1 and ha.calls[0][0]=="services/led_studio/publish_effect"
-    assert ha.calls[0][1]["source"]=="light.wall"
-    assert len(ha.calls[0][1]["cycle"]["frames"])==256
-    assert not http.studio.playback_status()["active"]
+    page.wait_for_selector("#toast:has-text('Saved for Fixture & <wall>')")
+    saved = lambda: [(i["name"],i["on"]) for i in http.studio.player.shared()["items"]]
+    assert saved()==[("Shower rainbow",False)]
+    assert not home.calls and not http.studio.playback_status()["active"]
     assert page.inner_text("#room")=="Shower rainbow"
-    # Save again updates it without a dialog. Rename moves it on the light.
+    # Save again updates it without a dialog, and so does a new name.
     page.locator("#level").fill("35")
     page.click("#toolbar .primary")
     page.wait_for_function("!publishing")
     assert not page.is_visible("#modal")
-    assert len(ha.calls)==2 and ha.calls[1][1]["cycle"]["level"]==35
     page.click('[aria-label="Rename or save as new"]')
     page.fill("#name","Shower glow")
     page.click("#saveForm .primary")
     page.wait_for_function("!publishing")
-    assert [c[0].split("/")[-1] for c in ha.calls[2:]]==["publish_effect","remove_effect"]
-    assert ha.calls[-1][1]=={"source":"light.wall","name":"Studio · Shower rainbow"}
+    assert saved()==[("Shower glow",False)]
     page.wait_for_function("!dirty && !saving")
     page.reload()
     page.wait_for_selector("#room:has-text('Shower glow')")
     page.click("#modeSwitch button:text('Room')")
     assert page.locator("#members .member").count()==0
+    # Turn it on from the saved list, then off from Home Assistant.
     page.click("nav button:text('Saved')")
-    page.wait_for_selector("#other:has-text('Saved to light')")
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.click("#other [data-play]:has-text('Play')")
+    page.wait_for_selector("#playStatus:has-text('on for')")
+    page.wait_for_selector("#other [data-play]:has-text('Stop')")
+    page.wait_for_function("document.documentElement.scrollWidth <= window.innerWidth")
+    page.wait_for_function("running.tracks[0].accepted>0")
+    assert home.frames[0]["entity"]=="light.wall" and home.frames[0]["data"]["brightness_pct"]==35
+    home.ask(id=http.studio.playback_status()["active"][0]["id"], on=False)
+    page.wait_for_selector("#playStatus",state="hidden")
+    page.click("#other [data-play]:has-text('Play')")
+    page.wait_for_selector("#playStatus")
+    # Deleting an effect that is on turns it off first.
     page.click("#other button:text('Delete')")
     page.click("#delete")
     page.wait_for_selector("#other:has-text('No saved effects yet')")
-    assert ha.calls[-1][1]=={"source":"light.wall","name":"Studio · Shower glow"}
-    ha.calls.clear()
-    del ha.services
+    page.wait_for_selector("#playStatus",state="hidden")
+    assert saved()==[]
     page.close()
     # Upgrade an auto-saved sample room. No manual clearing should be needed.
-    other=path / 'upgrade'
-    http.studio = s.Studio(other,ha)
-    http.studio.preview = False
-    s.LOG.setLevel("DEBUG")
+    launch('upgrade', ha)
     draft=Path(__file__).with_name("legacy-draft.json").read_text()
     http.studio.workspace({"rev":0,"data":{"ledDraft2":json.dumps(json.loads(draft),separators=(",",":"))}})
     page = browser.new_page(viewport={"width":390,"height":844}, has_touch=True, is_mobile=True)
@@ -247,7 +260,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.wait_for_function("running.tracks[0].accepted>0")
     assert ha.calls[0][1]["entity_id"]=="light.wall"
     page.click("#haLog")
-    page.wait_for_selector("#logLines:has-text('playback_sample')")
+    page.wait_for_selector("#logLines:has-text('started')")
     page.close()
     previous = len(ha.calls)
     time.sleep(1.25)
@@ -257,13 +270,13 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.set_default_timeout(5000)
     page.goto("http://127.0.0.1:%d/" % http.server_port)
     page.wait_for_selector("#playStatus")
-    page.click("#playing")
+    page.click("#playStatus .playing:has-text('Test room')")
     page.wait_for_selector("#playStats:has-text('light.wall')")
+    assert "accepted" in page.inner_text("#playStats")
     page.click("#modal .icon")
-    page.click("#stopStream")
+    page.click("#playStatus .danger")
     page.wait_for_selector("#playStatus",state="hidden")
     assert not http.studio.playback_status()["active"]
-    page.wait_for_selector("#lastRun:has-text('accepted by HA')")
     page.click("nav button:text('Saved')")
     page.wait_for_selector("#other:has-text('Test room')")
     from test_govee import KEY, LIGHT
@@ -292,22 +305,21 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.wait_for_function("typeof lanLights !== 'undefined' && lanLights.length === 1")
         # One color for the whole light unless zone streaming was turned on.
         page.click("#stream")
-        page.wait_for_function("running.active && running.tracks[0].accepted>0")
+        page.wait_for_function("running.tracks[0]?.accepted>0")
         assert page.evaluate("running.tracks[0].entity")==KEY
         assert send.call_count >= 3
-        page.click("#stopStream")
+        page.click("#playStatus .danger")
         page.wait_for_selector("#playStatus",state="hidden")
         assert not any('razer' in str(c.args) for c in send.call_args_list)
         page.locator("#members .grip").click()
         page.click("#inspector .shapeAction")
         page.check("#animateZones")
         page.click("#profile .primary")
+        send.reset_mock()
         page.click("#stream")
-        page.wait_for_selector("#playStatus")
-        page.click("#playing")
-        page.wait_for_selector("#playStats:has-text('DreamView')")
-        page.click("#modal .icon")
-        page.click("#stopStream")
+        page.wait_for_function("running.active.length && running.tracks[0].hz>0")
+        assert any('razer' in str(c.args) for c in send.call_args_list)
+        page.click("#playStatus .danger")
         page.wait_for_selector("#playStatus",state="hidden")
         assert len(ha.calls) == before
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
@@ -329,9 +341,8 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     ha.models.append(['light.front', 'H7075', '', 'front', [['goveelife','123456780005']], ''])
     ha.states[-1]['attributes']['friendly_name'] = 'Front fixture'
     ha.states[1]['attributes']['friendly_name'] = 'Side fixture'
-    http.studio = s.Studio(path/'scan',ha)
-    http.studio.preview = False
     with patch.object(s.govee, 'discover', return_value={}) as discover, patch.object(s.govee, 'transmit') as send:
+        launch('scan', ha)
         page.reload()
         page.wait_for_selector("#saved:has-text('6 manual')")
         page.click("#haLights")
@@ -345,7 +356,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.wait_for_selector(".discoveryBar:has-text('4 found')")
         page.wait_for_function("!dirty && !saving")
         page.click("nav button:text('Studio')")
-        assert "light.strip" in page.evaluate("outputLinks().map(t=>t.entity)")
+        assert "light.strip" in page.evaluate("outputLinks().links.map(t=>t.entity)")
         page.click("nav button:text('Devices')")
         page.click("#scanLan")
         page.wait_for_selector(".discoveryBar:has-text('4 found')")
@@ -406,16 +417,15 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         send.assert_not_called()
         # One light left the network. The rest of the room still plays.
         page.click("#stream")
-        page.wait_for_selector("#toast:has-text('Playing on 3 lights · 1 skipped')")
-        page.wait_for_selector("#playing:has-text('sent over LAN')")
-        page.click("#stopStream")
-        page.wait_for_selector("#lastRun:has-text('sent over LAN')")
-        page.click("#lastRun")
+        page.wait_for_selector("#toast:has-text('Playing on 4 lights')")
+        page.wait_for_selector("#playStatus:has-text('playing on 4 lights')")
+        page.wait_for_function("running.tracks.filter(t=>t.accepted).length===3")
+        page.click("#playStatus .playing")
         assert "Govee LAN" in page.inner_text("#playStats")
-        assert page.is_hidden("#stopDetails")
+        page.click("#modal .icon")
+        page.click("#playStatus .danger")
+        page.wait_for_selector("#playStatus",state="hidden")
         assert {c.args[0] for c in send.call_args_list}=={"10.0.0.1","10.0.0.2","10.0.0.3"}
-        assert "Front fixture · unavailable" in page.inner_text("#playStats")
-        assert not ha.calls
     # One scan across local controllers and paired HA lights. Only unscanned
     # entities belong in the fallback picker, including unavailable devices.
     ha = FakeCore()
@@ -426,8 +436,8 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         ha.states.append(row(name, "rgb", "off"))
         ha.models.append(['light.'+name, model, '', name, [[domain,'zigbee2mqtt_test']],
                           '', domain, 'Example', False])
-    http.studio = s.Studio(path/'mixed',ha)
     with patch.object(s.govee,'discover',return_value={KEY:LIGHT}), patch.object(s.govee,'transmit') as send:
+        launch('mixed', ha, preview=True)
         page.reload()
         page.wait_for_selector("#saved:has-text('6 scanned · 2 manual')")
         page.click("#haLights")
@@ -468,49 +478,57 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         attributes:{friendly_name:name,supported_color_modes:modes,brightness:150,...extra}})
       const lights=[make('bathroom',['rgb','color_temp'],{effect_list:['Relax'],color_temp_kelvin:2900}),
         make('tv',['hs']),make('switch',['onoff'])]
+      const design=(id,name,kind,...lights)=>({entity_id:'switch.'+id,state:'off',
+        attributes:{friendly_name:name,led_studio:kind,lights}})
+      const saved=[design('rainbow','LED Studio Rainbow','effect','light.bathroom'),
+        design('ember','Ember','effect','light.bathroom'),
+        design('party','LED Studio Party','room','light.bathroom','light.tv')]
       window.events=[]
-      const ha=window.testHA={states:Object.fromEntries(lights.map(s=>[s.entity_id,s])),
-        callWS:async msg=>{
-          const data=msg.service_data
-          if(msg.service==='control')window.events.push(data)
-          return {response:{effects:data.source==='light.tv'?[]:['Studio · Rainbow'],
-            mode:data.effect||'Manual'}}
-        }}
+      const show=()=>{card.hass=window.testHA={
+        states:Object.fromEntries([...lights,...saved].map(s=>[s.entity_id,s])),
+        callService:async(...call)=>{events.push(call)}}}
+      // Home Assistant replaces the state object of whatever changed.
+      window.set=(id,state,attributes={})=>{
+        for(const list of [lights,saved])for(const [i,s] of list.entries())
+          if(s.entity_id===id)list[i]={...s,state,attributes:{...s.attributes,...attributes}}
+        show()
+      }
       card.setConfig({})
-      card.hass=ha
+      show()
     }""")
-    page.wait_for_function("card.info!=null")
     assert page.locator('#source option').count()==2
+    assert page.locator('#effect option').all_text_contents()==['No effect','Ember','Rainbow','Relax']
     assert not page.evaluate('window.events')
     assert page.evaluate("card.shadowRoot.querySelector('ha-card').scrollWidth<=card.clientWidth+1")
-    # Selecting an effect during a slow status poll must win over its stale response.
-    page.evaluate("""() => {
-      const normal=testHA.callWS
-      testHA.callWS=msg=>msg.service==='describe'?new Promise(resolve=>{
-        window.finishPoll=()=>resolve(normal(msg))
-      }):normal(msg)
-      card.request()
-      testHA.callWS=normal
-    }""")
-    page.select_option('#effect',label='Studio · Rainbow')
-    page.evaluate("window.finishPoll()")
-    assert page.evaluate("card.info.mode==='Studio · Rainbow'")
+    page.select_option('#effect',label='Rainbow')
+    page.evaluate("set('switch.rainbow','on')")
+    assert page.inner_text('#status')=='Rainbow'
+    page.select_option('#effect',label='No effect')
+    page.evaluate("set('switch.rainbow','off')")
     page.select_option('#effect',label='Relax')
+    page.evaluate("set('light.bathroom','on',{effect:'Relax'})")
+    assert page.locator('#effect option:checked').inner_text()=='Relax'
     page.click('#power')
+    page.locator('#brightness').fill('40')
     assert page.evaluate('window.events')==[
-        {'source':'light.bathroom','effect':'Studio · Rainbow'},
-        {'source':'light.bathroom','manual':{'effect':'Relax'}},
-        {'source':'light.bathroom','manual':{'power':'off'}}]
+        ['switch','turn_on',{'entity_id':'switch.rainbow'}],
+        ['switch','turn_off',{'entity_id':['switch.rainbow']}],
+        ['light','turn_on',{'entity_id':'light.bathroom','effect':'Relax'}],
+        ['light','turn_off',{'entity_id':'light.bathroom'}],
+        ['light','turn_on',{'entity_id':'light.bathroom','brightness_pct':40}]]
+    # A light without saved effects still says when a room is using it.
+    page.evaluate("set('switch.party','on')")
     page.select_option('#source',value='light.tv')
-    page.wait_for_function("card.info?.effects.length===0")
+    assert page.inner_text('#status')=='Party is playing'
     assert page.is_hidden('#whiteRow')
     assert page.locator('#effect option').count()==1
     page.evaluate("card.setConfig({entity:'light.bathroom'})")
-    page.wait_for_function("card.info?.effects.length===1")
+    assert page.locator('#effect option').count()==4
     assert page.is_hidden('#source')
     assert page.is_visible('#whiteRow')
     assert not errors, errors
     browser.close()
+    http.studio.close()
     http.shutdown()
     http.server_close()
     print("Passed fresh and upgraded mobile layouts, color filtering, switch exclusion, discovery, linking, save, reload, logs, background playback after closing tab, reconnect, stop, light effects and saved rooms")

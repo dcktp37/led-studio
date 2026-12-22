@@ -8,77 +8,70 @@ Room plays one animation across all of your lights.
 
 1. Choose **Scan lights**, add your lights and drag them to match your room.
 2. Pick an animation such as **Rainbow**.
-3. Choose **Play room**. You can close the app. The room keeps playing until you choose **Stop** or the app restarts.
+3. Choose **Play room**. You can close the app. The room keeps playing until you choose **Stop**, even if the app or Home Assistant restarts.
 4. Choose **Save** to keep the room. After that, **Save** updates it. Use the pencil to rename it or save a copy.
 
 **Play room** is available after you turn off `preview_only`. See [First test](#first-test).
 
-While a room plays, it controls every light in it. Turning one of those lights off in Home Assistant only lasts until the next update. To leave a light out, turn it off in the **Lights** list before you play. Changes you make while a room is playing apply the next time you play it.
+While a room plays, it controls every light in it. If something else changes one of those lights, the room sends its color again. To leave a light out, turn it off in the **Lights** list before you play. Changes you make in the editor reach the lights when you choose **Update lights** or **Save**. One room plays at a time, so starting another one replaces it.
 
-When you stop, a light that was playing a saved effect goes back to it. Other lights keep the last color they received.
-
-See [Playback speed and limits](#playback-speed-and-limits) for how fast each light can change.
+When you stop, each light goes back to what it was doing before: its color and brightness, off, or its own light effect.
 
 ## Light effects
 
-A light effect belongs to one light. You design it here and turn it on and off in Home Assistant.
+A light effect belongs to one light.
 
-### Set up the integration
+1. Choose **Light effect** and pick a light.
+2. Design the animation. **Turn on** plays it on the light now. Choose **Stop** when you are done.
+3. Choose **Save** and name it. Saving does not turn the light on. If the effect is on, it switches to the new version.
+4. Turn it on and off under **Saved**, or in Home Assistant.
 
-The LED Studio integration keeps your saved effects and plays them. Set it up once for all of your lights.
+You can have effects on for several lights at once. Each light has one effect at a time, so turning on another one replaces it. If a room uses the light, the effect waits and continues when the room stops.
+
+When you turn an effect off, the light goes back to what it was doing before. If you change the light yourself, the effect stops and the light keeps your change. Noticing your changes requires the integration.
+
+## Use it in Home Assistant
+
+The app plays rooms and effects by itself. The LED Studio integration adds them to Home Assistant.
 
 1. On Home Assistant 2026.11 or newer open [LED Studio in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=dcktp37&repository=led-studio&category=integration) or use **Settings → Marketplace → Add from link**. Enter `https://github.com/dcktp37/led-studio`, connect GitHub if asked, and choose **Integration** if prompted. Install it. On older releases use **HACS → Custom repositories**.
-2. Confirm the setup under **Settings → Devices & services → Add integration → LED Studio** if it did not open automatically. It creates no new light entities.
-3. Edit a dashboard and choose **Add card → LED Studio**. Leave the entity blank to switch between lights on the card, or pin one color light. Refresh the browser or reopen the Companion App after installing. No separate JavaScript resource is needed. For a manual card use the following YAML.
+2. Restart Home Assistant if asked. Then confirm the setup under **Settings → Devices & services → Add integration → LED Studio** if it did not open automatically.
+
+Every saved room and effect is now a switch on the **LED Studio** device. Use the switches on dashboards, with voice assistants and in automations. The switches are unavailable while the app is stopped. Deleting a design in the app removes its switch.
+
+```yaml
+action: switch.turn_on
+target:
+  entity_id: switch.led_studio_movie_night
+```
+
+### Dashboard card
+
+Edit a dashboard and choose **Add card → LED Studio**. The card controls a color light and lists its saved effects. Leave the entity blank to switch between lights on the card, or pin one color light. Refresh the browser or reopen the Companion App after installing. No separate JavaScript resource is needed. For a manual card use the following YAML.
 
 ```yaml
 type: custom:led-studio-card
 ```
 
-### Make an effect
+### What stops an effect
 
-1. Choose **Light effect** and pick a light.
-2. Design the animation. **Try on light** plays it on the light now. Choose **Stop** when you are done.
-3. Choose **Save** and name it. Saving does not turn the light on. If the light is already playing that effect, it switches to the new version.
-4. On the card, pick the effect by name to start it. Choose **No effect**, a color or a white to stop it.
-
-Under **Saved**, each effect shows whether it is **Saved to light**. **LED Studio only** means the design is kept here but the light does not have it. **Light has an older version** means the last save did not reach the light. Open the effect and save it again.
-
-Renaming an effect renames it on the light. Deleting it removes it from the light too.
-
-### Use an effect in an automation
-
-Call the **LED Studio → Control a light** action. The name on the light starts with `Studio · `.
-
-```yaml
-action: led_studio.control
-data:
-  source: light.desk_strip
-  effect: "Studio · Rainbow"
-```
-
-Use `effect: Manual` to stop the effect. The light keeps its current color.
-
-### Good to know
-
-- Effects can be saved to color lights controlled through Home Assistant. Lights on direct Govee LAN and fixtures with separate zone entities are not supported yet. You can still save those designs in LED Studio.
-- The whole light shows one color at a time. It changes at most twice a second, or every 15 seconds for Govee, GoveeLife and Tuya cloud lights.
-- Each light holds up to 32 effects.
-- Effects run in Home Assistant Core, so they keep going when the LED Studio app is stopped. They do not start again after Core restarts.
-- Effects are stored by entity ID. Save them again after renaming an entity.
-- Changing a light in Home Assistant stops its effect when the command names that exact entity. Vendor apps, wall switches, groups and area commands may not be noticed. Use the card to stop an effect reliably.
+- A command to the light from a dashboard, voice, a scene or an automation. This includes commands to a group, area or label that contains the light. Adaptive Lighting and similar automations count too, so exclude lights that run effects.
+- Turning the light off at the light itself or in its own app, once Home Assistant sees it. A color change made in another app is not noticed, and the effect paints over it.
 
 ## Updating from 0.3 or earlier
 
-Make a backup, stop playback, then update the integration in **Settings → Marketplace** and the app under **Settings → Apps**. Restart Home Assistant Core and refresh your dashboards.
+This version replaces the old playback. Stop playback, make a backup, then:
 
-- The extra **· LED Studio** light entities are removed. Their effects move to the original light. Change any dashboard or automation that used one of them to the LED Studio card or the `led_studio.control` action.
-- **Follow room**, rejoin rules, timers and per-light overrides are gone. A room controls its lights until you stop it.
+1. Update the app under **Settings → Apps** and the integration in **Settings → Marketplace** (or HACS). They must have the same version.
+2. Restart Home Assistant and refresh your dashboards.
+3. Open LED Studio once. This hands your saved designs to the player and creates their switches.
+
+What changes:
+
 - Your saved scenes are now under **Saved → Rooms**.
-- Effects that older versions saved to a light stay on that light, but are not listed under **Saved**. To remove one, use the **LED Studio → Remove an effect** action with the light and the full effect name.
-- **Apply frame** is gone. **Play room** also works with still designs.
-
-If only the app is updated, rooms play through ordinary light commands and effects cannot be saved until you update the integration.
+- Effects that older versions saved to a light are gone. Make them again in **Light effect**.
+- The extra **· LED Studio** light entities and the `led_studio` actions are gone. Use the new switches or the card in dashboards and automations.
+- **Follow room**, rejoin rules, timers, per-light overrides and **Apply frame** are gone. **Play room** also works with still designs.
 
 ## Scan lights
 
@@ -99,11 +92,11 @@ Tap **Scan lights** or **Devices → Refresh**. Select a preview to place that l
 4. If two Home Assistant entries share a name and entity stem and only one has a verified Govee match, the other can inherit a suggested shape. Choose **Review** and check the address and controller suffix in Govee Home. **Use LAN** keeps the saved fixture and changes its control path everywhere it is used. **Add separately** creates another fixture. Close the dialog to leave the route unchanged. If the device ID is unavailable, the LAN result stays separate. Add that local fixture once, or use **Configure → Advanced settings → Control path** to pair it after verifying its identity. Avoid adding an additional copy of the same light.
 5. With output enabled and playback stopped, choose **Test → Send blue** beside a LAN controller to check its identity. This turns only that controller blue at 35% brightness and leaves it on. A test does not change saved pairings.
 6. With output enabled, choose **Play room** on a layout containing only your test light. A local send reports the datagram leaving the app. Check the physical light to verify it arrived. Standard LAN uses the blend or single sample for the whole fixture.
-7. For experimental independent colors, open **Shape**, set 2–64 zones and turn on **Animate zones**. Then pick an animation and choose **Play room**. Every zone is sampled, even when the whole-light mode is set to blend. Try a top-to-bottom rainbow on an upright wall fixture. Some firmware ignores these packets or groups samples differently. Stop requests release of the stream. The previous whole-light color may return.
+7. For experimental independent colors, open **Shape**, set 2–64 zones and turn on **Animate zones**. Then pick an animation and choose **Play room**. Every zone is sampled, even when the whole-light mode is set to blend. Try a top-to-bottom rainbow on an upright wall fixture. Some firmware ignores these packets or groups samples differently. Stopping releases the stream and restores the previous color.
 
-After a run, tap **Last playback** to see the route, accepted Home Assistant calls, local sends and errors for each target. If the blue test worked, the details should show the light on Govee LAN. A Home Assistant entity listed there uses the integration instead. Try whole-light color before **Animate zones**.
+While it plays, tap the playback banner to see the route, accepted Home Assistant calls, local sends and errors for each light. If the blue test worked, the details should show the light on Govee LAN. A Home Assistant entity listed there uses the integration instead. Try whole-light color before **Animate zones**.
 
-Home Assistant entities, including Matter or cloud integrations, are optional alternatives. For a paired Home Assistant fixture, switch back explicitly under **Advanced settings → Control path**. For a LAN-only fixture, remove it from the layout and link the desired Home Assistant entity separately. Avoid high-frequency updates on cloud routes. Saved LAN pairings use a device identifier and refresh addresses through discovery when opening the editor and before output as needed. If a light disappears during a running UDP stream, the app may continue reporting sends to the old address. Stop and rescan.
+Home Assistant entities, including Matter or cloud integrations, are optional alternatives. For a paired Home Assistant fixture, switch back explicitly under **Advanced settings → Control path**. For a LAN-only fixture, remove it from the layout and link the desired Home Assistant entity separately. Avoid high-frequency updates on cloud routes. Saved LAN pairings use a device identifier and refresh addresses through discovery when opening the editor and before output as needed. If a light gets a new address while it plays, the app may keep sending to the old one. Stop and play again.
 
 The app uses host networking for multicast. On HAOS the web UI listens on the Supervisor bridge at the assigned Ingress port and checks the Supervisor peer. Local scans send UDP to `239.255.255.250:4001`, use reply port 4002 briefly, and query private IPv4 devices on port 4003. LAN commands are unauthenticated. Only use this feature on a trusted network. If port 4002 is busy, another integration or app may own it. Choose one LAN listener or keep the existing Home Assistant route. If the scan is empty, check LAN Control, multicast routing and Wi-Fi client isolation.
 
@@ -152,7 +145,7 @@ Try **Rainbow**, select the light and tap **Gradient · Left to right** to chang
 - **One color · blend all zones** averages the RGB samples for one light. Large strips use up to 128 evenly spaced samples for the blend.
 - **One color · follow one zone** sends the chosen numbered sample to the whole light.
 - **Separate color entities** requires one distinct RGB-capable light entity per zone. LED Studio groups two to 32 consecutive RGB entities named like `light.strip_segment_001` under `light.strip` when all share the same Home Assistant device. The three-band wall profile requires three. You can review the mapping in Advanced settings. The whole-light entity is excluded from output. Avoid linking the same segments as standalone lights or through groups. Never assign duplicate integrations for the same physical fixture. Review the target list before sending.
-- Previewing or saving a shape sends no commands. Each separate color entity counts toward the limit of eight lights. Play again after editing to use the new map.
+- Previewing or saving a shape sends no commands. Each separate color entity counts toward the limit of 24 lights. Choose **Update lights** after editing to use the new map.
 
 A model match describes geometry only. It does not grant independent hardware access. The profile is an editable representation of the installation. It cannot detect which way the light is mounted.
 
@@ -176,19 +169,20 @@ LED Studio picks an update speed for each light when you play:
 
 | Light | Updates |
 | --- | --- |
-| Controlled through Home Assistant or Govee LAN | Up to 3 lights: every 0.5 seconds. 4 to 6: every second. 7 or 8: every 2 seconds |
+| Controlled through Home Assistant or Govee LAN | Up to 3 lights: every 0.5 seconds. 6 lights: every second. 12: every 2 seconds. 24: every 4 seconds |
 | Govee, GoveeLife and Tuya cloud integrations | Every 15 seconds |
-| Fixed color or still design | Every 5 seconds |
-| **Animate zones** on Govee LAN (experimental) | 10 times a second |
+| Fixed color or still design | Once, then every minute in case the light missed it |
+| **Animate zones** on Govee LAN (experimental) | 10 times a second, slower with more than 8 lights |
 
-- One room can play up to eight lights. Separate zone entities count as one light each.
-- Lights share a limit of six updates per second, so more lights means slower updates for each one. **Animate zones** has its own limit. These are app limits, not vendor guarantees.
+- Rooms and effects can use up to 24 lights each. Separate zone entities count as one light each.
+- All animated lights share a limit of six updates per second, so more lights means slower updates for each one. **Animate zones** has its own limit. These are app limits, not vendor guarantees.
 - At 1× speed, one Rainbow cycle takes 8.5 seconds. Slower speeds look better on lights that update less often.
-- A light is skipped if it is unavailable, is turned off in the design or has no color or white control. **Details** in the playback banner lists skipped lights and the reason.
-- A light drops out after three failed commands in a row. Stop and play again to bring it back.
-- Only one room or **Try on light** can play at a time. Nothing resumes on its own after the app restarts.
+- Cloud accounts can have a daily command limit. One cloud light that is animated all day takes about 5,800 commands. Govee LAN has no such limit.
+- A light that stops responding is tried again, at least once a minute, until it answers or you stop. Lights that are turned off in the design or have no color or white control are left out.
+- After you stop, the app tries for up to 10 minutes to put an unreachable light back.
+- A light that was running a scene from the Govee app gets its previous color back, but not the scene. LED Studio cannot read those scenes.
 
-**Logs** shows the current or most recent run. Rates count accepted Home Assistant calls and local UDP sends separately. Check the actual lights to confirm their response. The pause button on the canvas affects only the preview.
+**Logs** shows what each light is doing. Rates count accepted Home Assistant calls and local UDP sends separately. Check the actual lights to confirm their response. The pause button on the canvas affects only the preview.
 
 ## WLED
 
@@ -200,7 +194,8 @@ Use the WLED shelf to import a preset backup or connect directly from the browse
 - For per-entity timing, set `log_level` to `debug`, save and restart. Reproduce the issue and copy the log before restarting again. Return to `info` for routine use. Review and redact entity IDs before sharing logs.
 - If installation fails before startup, inspect the Supervisor logs in **Settings → System → Logs**. Check Docker Hub connectivity and available storage.
 - If discovery fails, check that Home Assistant Core is running and use **Refresh discovery**. A missing Supervisor token or HTTP 401/403 suggests an app permission or installation problem. Never paste a token into the editor.
-- If an update fails for one light, check its state and integration in Home Assistant. The response lists rejected and unavailable entities. Other lights can still change.
+- If an update fails for one light, check its state and integration in Home Assistant. The playback banner lists the reason. Other lights keep playing.
+- If a saved design has no switch in Home Assistant, check that the integration is installed and has the same version as the app. Then open the design in LED Studio and choose **Save** again.
 - A save conflict means another session updated the shared workspace. Reload to get the latest version. Uncommitted edits in this tab will be lost.
 
-The app uses Supervisor Ingress and the Home Assistant API. It reads states for discovery and requests light power, color, brightness, transitions and effects. For managed lights it calls the companion to save effects and coordinate room frames. The Supervisor credential stays on the server. Saved app data lives in `/data/studio.sqlite`. Make a backup before uninstalling.
+The app uses Supervisor Ingress and the Home Assistant API. It reads states for discovery and requests light power, color, brightness, transitions and effects. With the integration installed, it sends commands and shares saved designs through it. The Supervisor credential stays on the server. Saved app data lives in `/data/studio.sqlite`. Before uninstalling, stop everything that is playing so that your lights are put back, and make a backup.

@@ -1,6 +1,7 @@
+import copy
 import http.client
 import json
-import logging
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -18,6 +19,7 @@ def row(name, mode, state="on"):
 
 
 class FakeCore:
+    """Home Assistant without the companion integration. Lights keep what they are sent."""
     def __init__(self):
         self.calls = []
         self.states = [row("wall", "xy"), row("lamp", "color_temp", "off"),
@@ -25,16 +27,26 @@ class FakeCore:
                        row("missing", "rgb", "unavailable"),
                        {"entity_id": "sensor.motion", "state": "on"}]
 
-    def __call__(self, path, payload=None):
-        if path == "services":
-            return getattr(self, "services", [])
+    def light(self, entity):
+        return next((r for r in self.states if r["entity_id"] == entity), None)
+
+    def __call__(self, path, payload=None, timeout=7):
         if path == "states":
             return self.states
         if path == "template":
             return getattr(self, "models", [])
+        if path.startswith("states/"):
+            if light := self.light(path[7:]):
+                return copy.deepcopy(light)
+            raise s.Problem(404, "Home Assistant HTTP 404")
+        if path.startswith("led_studio/"):
+            raise s.Problem(404, "Home Assistant HTTP 404")
         self.calls.append((path, payload))
-        if payload.get("entity_id") == "light.porch":
-            raise s.Problem(502, "Home Assistant HTTP 500")
+        light = self.light(payload["entity_id"])
+        light["state"] = "off" if path.endswith("turn_off") else "on"
+        for field, mode in (("rgb_color", "rgb"), ("color_temp_kelvin", "color_temp")):
+            if field in payload:
+                light["attributes"].update({field: payload[field], "color_mode": mode})
 
 
 class AppTest(unittest.TestCase):
@@ -88,7 +100,7 @@ class AppTest(unittest.TestCase):
         self.assertFalse(self.core.calls)
 
     def test_template_access_denied(self):
-        def restricted(path, payload=None):
+        def restricted(path, payload=None, timeout=7):
             if path == "template":
                 raise s.Problem(502, "Home Assistant HTTP 403")
             return self.core(path, payload)
@@ -121,50 +133,6 @@ class AppTest(unittest.TestCase):
         self.assertEqual((log["color"], log["power_only"], log["unknown"]), (1, 1, 3))
         self.assertEqual(self.core.calls, [])
 
-    def test_legacy_targets_are_separate_from_discovery(self):
-        self.app.preview = False
-        self.core.states.extend([row("old_switch", "onoff"), row("no_modes", "unknown")])
-        visible = {light["entity"] for light in self.app.lights()}
-        self.assertFalse(visible & {"light.old_switch", "light.no_modes"})
-        result = self.app.apply({"targets":[{"entity":"light.old_switch","level":90},
-                                            {"entity":"light.no_modes","level":90}]})
-        self.assertEqual(self.core.calls, [("services/light/turn_on", {"entity_id":"light.old_switch"})])
-        self.assertEqual(sum("error" in r for r in result["results"]), 1)
-
-    def test_default_preview(self):
-        with self.assertRaisesRegex(s.Problem, "Preview only"):
-            self.app.apply({"targets": [{"entity": "light.porch", "level": 50}]})
-        self.assertFalse(self.core.calls)
-
-    def test_batch_validation(self):
-        self.app.preview = False
-        target = {"entity": "light.desk", "level": 40}
-        for bad in [target, {"entity": "switch.test"}, {"entity": "light.all"},
-                    {"entity": "light.wall", "level": 90, "rgb": [256, 2, 3]},
-                    {"entity": "light.porch", "level": True}]:
-            with self.assertRaises(s.Problem):
-                self.app.apply({"targets": [target, bad]})
-        self.assertFalse(self.core.calls)
-
-    def test_apply(self):
-        (self.root / "options.json").write_text('{"preview_only":false,"log_level":"debug"}')
-        app = s.Studio(self.root, self.core)
-        body = {"targets": [{"entity": "light.wall", "level": 30, "rgb": [255, 80, 0]},
-                            {"entity": "light.lamp", "level": 55, "kelvin": 7200},
-                            {"entity": "light.porch", "level": 30},
-                            {"entity": "light.desk", "level": 0},
-                            {"entity": "light.missing", "level": 100}]}
-        result = app.apply(body)
-        self.assertEqual(sum("error" in r for r in result["results"]), 2)
-        self.assertEqual(len(self.core.calls), 4)
-        self.assertEqual(self.core.calls[0][1]["rgb_color"], [255, 80, 0])
-        self.assertEqual(self.core.calls[1][1]["color_temp_kelvin"], 5900)
-        self.assertEqual(self.core.calls[2][1], {"entity_id": "light.porch"})
-        self.assertEqual(self.core.calls[3], ("services/light/turn_off", {"entity_id": "light.desk"}))
-        self.assertIn("service_accepted", [r["event"] for r in app.status()["events"]])
-        with self.assertRaisesRegex(s.Problem, "Wait"):
-            app.apply(body)
-
     def test_workspace(self):
         data = {"bindings": '{"14":"light.test"}', "ledScenesV1": "[]"}
         self.assertEqual(self.app.workspace({"rev": 0, "data": data}), {"rev": 1})
@@ -178,7 +146,7 @@ class AppTest(unittest.TestCase):
         self.assertEqual(fresh.workspace()["data"], data)
 
     def test_error_redaction(self):
-        with patch.dict(s.os.environ, SUPERVISOR_TOKEN="dummy_token"), patch.object(s, "HTTPConnection") as conn:
+        with patch.dict(os.environ, SUPERVISOR_TOKEN="dummy_token"), patch("led_studio.common.HTTPConnection") as conn:
             conn.return_value.request.side_effect = OSError("dummy_token")
             with self.assertRaises(s.Problem):
                 s.Studio(self.root).lights()
@@ -202,11 +170,29 @@ class AppTest(unittest.TestCase):
 
         self.assertEqual(status("/", headers={"X-Forwarded-For": s.INGRESS}), 403)
         with patch.object(s, "INGRESS", "127.0.0.1"):
-            for route in ["/", "/api/workspace", "/api/lights", "/api/logs", "/ha.js", "/layout.css"]:
+            for route in ["/", "/api/workspace", "/api/lights", "/api/logs", "/api/playback", "/ha.js", "/layout.css"]:
                 self.assertEqual(status(route), 200, route)
             self.assertEqual(status("/../server.py"), 404)
             self.assertEqual(status("/api/workspace", "{}"), 403)
             headers = {"X-LED-Studio":"1", "Content-Type":"application/json"}
             self.assertEqual(status("/api/workspace", "{", headers), 400)
             self.assertEqual(status("/api/workspace", '{"rev":0,"data":{}}', headers), 200)
-            self.assertEqual(status("/api/apply", "{}", headers), 403)
+            self.assertEqual(status("/api/apply", "{}", headers), 404)
+            self.assertEqual(status("/api/playback", '{"action":"stop","id":"none"}', headers), 200)
+            # Nothing may reach a light in preview.
+            self.assertEqual(status("/api/test", '{"entity":"govee.1"}', headers), 403)
+
+    def test_core_errors(self):
+        for code, path, body, expected in [
+                (404, "states/light.x", b"404: Not Found", (404, "Home Assistant HTTP 404")),
+                (502, "led_studio/frame", b'{"message":"could not change the light: Offline"}',
+                 (502, "Home Assistant could not change the light: Offline")),
+                (400, "services/light/turn_on", b"400: Bad Request", (502, "Home Assistant HTTP 400")),
+                (200, "states", b"<html>", (502, "Home Assistant unavailable: JSONDecodeError"))]:
+            with self.subTest(path), patch.dict(os.environ, SUPERVISOR_TOKEN="t"), \
+                    patch("led_studio.common.HTTPConnection") as conn:
+                reply = conn.return_value.getresponse.return_value
+                reply.status, reply.read.return_value = code, body
+                with self.assertRaises(s.Problem) as caught:
+                    s.core(path)
+                self.assertEqual((caught.exception.code, caught.exception.msg), expected)

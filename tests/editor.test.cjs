@@ -3,7 +3,9 @@ const fs = require('node:fs')
 const vm = require('node:vm')
 const assert = require('node:assert/strict')
 
-let workspace = {rev:0,data:{},preview:true}, calls=[], published=[], publishError='', companion=false
+let workspace = {rev:0,data:{},preview:true}, calls=[], items=[], itemError='', source={}
+const idle=()=>({active:[],tracks:[],items:{},companion:null})
+let player=idle()
 function editor(){
   const elements = new Map()
   const noop = ()=>{}
@@ -35,22 +37,33 @@ function editor(){
         result=structuredClone(workspace)
         break
       case './api/playback':
-        if(payload)calls.push(payload)
-        result=payload?.action==='start'?{active:true,sent:0,failed:0,late:0,
-          tracks:payload.targets.map(t=>({entity:t.entity,state:'running',sent:0,failed:0,accepted:0,late:0}))}:{active:false,tracks:[]}
+        if(payload){
+          calls.push(payload)
+          player.active=player.active.filter(run=>run.id!==payload.id)
+          if(payload.action==='start'){
+            const targets=(payload.plan||items.findLast(item=>item.id===payload.id).plan).targets
+            const lights=targets.map(t=>t.entity)
+            const kind=payload.kind||'effect'
+            player.active=player.active.filter(run=>run.kind!==kind||kind==='effect'&&!run.lights.some(l=>lights.includes(l)))
+            player.active.push({id:payload.id,name:payload.name||'Saved',kind,elapsed:0,lights})
+          }
+          player.tracks=player.active.flatMap(run=>run.lights.map(entity=>({entity,item:run.id,state:'playing',
+            accepted:1,failed:0,latency_ms:null,last_error:null,hz:2,route:'Home Assistant'})))
+        }
+        result=structuredClone(player)
+        break
+      case './api/items':
+        if(itemError)return {ok:false,json:async()=>({error:itemError})}
+        items.push(payload)
+        if(payload.remove){
+          delete player.items[payload.id]
+          player.active=player.active.filter(run=>run.id!==payload.id)
+        }else player.items[payload.id]=payload.hash
+        result=structuredClone(player)
         break
       case './api/govee': result=[];break
       case './api/lights':
-        result=[{entity:'light.wall',name:'Wall <test>',mode:'rgb',available:true,...(companion?{companion:true}:{})}]
-        break
-      case './api/publish':
-        if(publishError)return {ok:false,json:async()=>({error:publishError})}
-        published.push(payload)
-        result=payload.remove?{removed:true}:{name:payload.name}
-        break
-      case './api/apply':
-        calls.push(payload)
-        result={results:[{entity:'light.wall',accepted:true}]}
+        result=[{entity:'light.wall',name:'Wall <test>',mode:'rgb',available:true,...source}]
         break
       default:throw Error('Unexpected request')
     }
@@ -63,13 +76,16 @@ function editor(){
   const load = src=>run(fs.readFileSync('led_studio/web/'+src,'utf8'))
   return {run,get,start:()=>load('ha.js')}
 }
+const plain=value=>JSON.parse(JSON.stringify(value))
 // One light, saved to that light, without disturbing the room.
 async function effects(){
-  const other={entity:'light.desk',name:'Desk',mode:'rgb',available:true}
-  workspace={rev:0,data:{},preview:false}
-  companion=false
+  source={source:'Zigbee · ZHA'}
+  const other={entity:'light.desk',name:'Desk',mode:'rgb',available:true,...source}
+  workspace={rev:0,data:{},preview:false,version:'1'}
+  player=idle();items=[];calls=[]
   let app=editor()
   await app.start()
+  const settle=()=>app.run('syncQueue')
   app.run('updateLayout([{device:directory[0],checked:true}])')
   const room=app.run('snapshot()')
   app.run("switchMode('effect')")
@@ -87,36 +103,46 @@ async function effects(){
   assert.equal(app.run('bindings[state.lights[0].id]'),'light.desk')
   app.run("place(+Object.keys(bindings).find(k=>bindings[k]==='light.wall'))")
   assert.equal(app.run('state.lights.length+bindings[state.lights[0].id]'),'1light.wall')
-  // Without the integration the design is kept, and nothing is sent.
-  assert.match(app.get('modeHint').textContent,/integration/)
+  // Home Assistant switches need the integration. The app itself does not.
+  assert.match(app.get('modeHint').textContent,/Install the LED Studio integration/)
+  app.run("running.companion='0';modeHint()")
+  assert.match(app.get('modeHint').textContent,/Update both/)
+  app.run("running.companion='1';modeHint()")
+  player.companion='1'
+  assert.match(app.get('modeHint').textContent,/one light/)
+  // Try it before saving. Saving keeps it on under its new name.
+  assert.equal(app.get('stream').textContent,'Turn on')
+  await app.run('playDesign()')
+  assert.deepEqual([calls.length,calls[0].id,calls[0].kind],[1,'draft-effect','effect'])
+  assert.match(app.get('toast').textContent,/On for 1 light$/)
+  assert.equal(app.get('stream').textContent,'Update lights')
   app.run('saveDesign()')
   await save('Glow')
-  assert.match(app.get('modal').innerHTML,/Saved in LED Studio only/)
-  assert.equal(published.length,0)
-  app.run('directory.forEach(d=>d.companion=true)')
+  assert.match(app.get('toast').textContent,/Saved for Wall/)
+  assert.equal(items.length,1)
+  const [first]=items
+  assert.deepEqual([first.name,first.kind,first.plan.period_ms],['Glow','effect',8500])
+  const [target]=first.plan.targets
+  assert.deepEqual([target.entity,target.level,target.frames.length],['light.wall',82,256])
+  assert.equal(app.run("scenes.length+openItem().id"),1+first.id)
+  assert.deepEqual(calls.slice(1),[{action:'start',id:first.id}])
+  await app.run('stopPlayback(openItem().id)')
+  assert.equal(app.get('playStatus').hidden,true)
+  // Nothing changed, so nothing is sent again.
   await app.run('saveDesign()')
-  assert.equal(published.length,1)
-  const [first]=published
-  assert.equal(first.name,'Glow')
-  assert.equal(first.period_ms,8500)
-  assert.equal(first.target.entity,'light.wall')
-  assert.equal(first.target.interval_ms,500)
-  assert.equal(first.target.frames.length,256)
-  assert.equal(app.run("scenes.length+openItem().light.entity"),'1light.wall')
-  // A failed update says so, and the saved card stays honest until retried.
-  publishError='Offline'
+  assert.equal(items.length,1)
+  // A failed save says so, and the next one retries it.
+  itemError='Offline'
   await app.run('change(()=>state.level=20);saveDesign()')
-  assert.match(app.run('latestError'),/not on the light. Offline/)
-  assert.match(app.run('itemCard(scenes[0],0)'),/older version/)
-  publishError=''
+  assert.match(app.run('latestError'),/player. Offline/)
+  itemError=''
   await app.run('saveDesign()')
   assert.equal(app.run('latestError'),'')
-  assert.equal(published.at(-1).target.level,20)
-  assert.match(app.run('itemCard(scenes[0],0)'),/Saved to light/)
-  // Renaming adds the new name before removing the old one.
+  assert.equal(items.at(-1).plan.targets[0].level,20)
+  // Renaming keeps the same design, so it stays on.
   app.run('nameDialog()')
   await save('Ember')
-  assert.deepEqual(published.slice(-2).map(p=>[p.name,!!p.remove]),[['Ember',false],['Glow',true]])
+  assert.deepEqual([items.at(-1).id,items.at(-1).name],[first.id,'Ember'])
   assert.equal(app.run('scenes.length'),1)
   // Another light starts a new effect. The same name is fine there.
   app.run("place(+Object.keys(bindings).find(k=>bindings[k]==='light.desk'))")
@@ -124,39 +150,53 @@ async function effects(){
   app.run('saveDesign()')
   await save('Ember')
   assert.equal(app.run('scenes.length'),2)
-  assert.equal(published.at(-1).target.entity,'light.desk')
-  assert.equal(published.filter(p=>p.remove).length,1)
-  // Direct lights and separate zones cannot hold effects yet.
-  app.run("profiles[state.lights[0].id].lan='govee.test'")
-  assert.match(app.run('effectProblem()'),/directly over Govee LAN/)
-  app.run("delete profiles[state.lights[0].id].lan")
+  assert.equal(items.at(-1).plan.targets[0].entity,'light.desk')
+  assert.ok(!items.some(item=>item.remove))
+  // A direct route changes what the player needs, and works for effects too.
+  const before=items.length
+  app.run("lanLights=[{entity:'govee.test',name:'Direct',mode:'rgb',available:true}];profiles[state.lights[0].id].lan='govee.test'")
+  await app.run('syncItems()')
+  assert.equal(items.length,before+1)
+  assert.deepEqual(plain(items.at(-1).plan.targets.map(t=>[t.entity,t.alias])),[['govee.test','light.desk']])
+  app.run("delete profiles[state.lights[0].id].lan;lanLights=[]")
+  await app.run('syncItems()')
+  // Turning on, then deleting, clears it from the player as well.
+  await app.run('playItem(scenes[0].id)')
+  assert.equal(app.run('isPlaying(scenes[0].id)'),true)
+  assert.match(app.get('playStatus').innerHTML,/on for Desk/)
+  await app.run('playItem(scenes[0].id)')
+  assert.equal(app.run('isPlaying(scenes[0].id)'),false)
   // Both drafts survive a mode change and a reload.
   app.run("switchMode('room')")
   assert.equal(app.run('snapshot()'),room)
   app.run("switchMode('effect')")
   await app.run('flushWorkspace()')
-  companion=true
+  const old=app,sent=items.length
+  // Desk is missing from this scan. Its good copy must stay.
   app=editor()
   await app.start()
+  await settle()
+  assert.equal(items.length,sent)
   assert.equal(app.run('editorMode+state.lights.length'),'effect1')
   assert.equal(app.run('openItem().name'),'Ember')
   app.run("switchMode('room')")
   assert.equal(app.run('snapshot()'),room)
-  // Deleting removes it from the light first, and never strands it silently.
   app.run("go('Saved')")
   assert.match(app.get('other').innerHTML,/Rooms[^]*No saved rooms[^]*Light effects[^]*Ember/)
-  publishError='Offline'
+  // Deleting removes the player's copy. An open older page cannot undo it.
+  const gone=app.run('scenes[0].id')
   app.run('removeScene(0)')
   await app.get('delete').onclick()
-  assert.equal(app.run('scenes.length'),2)
-  assert.equal(app.get('delete').textContent,'Delete here only')
-  await app.get('delete').onclick()
+  await settle()
   assert.equal(app.run('scenes.length'),1)
-  publishError=''
+  assert.deepEqual(items.at(-1),{id:gone,remove:true})
+  await old.run("running=structuredClone(running);delete running.items[scenes[0].id];syncItems()")
+  assert.deepEqual(items.at(-1),{id:gone,remove:true})
   app.run('removeScene(0)')
   await app.get('delete').onclick()
-  assert.equal(app.run('scenes.length'),0)
-  assert.equal(published.at(-1).remove&&published.at(-1).target.entity,'light.wall')
+  await settle()
+  assert.deepEqual(items.at(-1),{id:first.id,remove:true})
+  assert.deepEqual(player.items,{})
 }
 ;(async()=>{
   let app=editor()
@@ -242,42 +282,47 @@ async function effects(){
   assert.equal(calls.length,0)
   await app.run('playDesign()')
   assert.equal(calls.length,1)
-  const [target] = calls[0].targets
-  assert.equal(calls[0].duration,0)
+  const [target] = calls[0].plan.targets
+  assert.deepEqual([calls[0].id,calls[0].kind,calls[0].name],[app.run('openItem().id'),'room','Test room'])
   assert.equal(target.entity,'light.wall')
   assert.equal(target.level,82)
-  assert.equal(target.interval_ms,500)
-  assert.equal(app.run('running.active'),true)
+  assert.equal(app.run('isPlaying(openItem().id)'),true)
+  // Pressing it again sends the current design. Stop is its own button.
+  assert.equal(app.get('stream').textContent,'Update lights')
   await app.run('playDesign()')
-  assert.equal(calls.length,1)
-  await app.run('stopPlayback()')
   assert.equal(calls.length,2)
+  await app.run('stopPlayback(openItem().id)')
+  assert.deepEqual(calls[2],{action:'stop',id:calls[0].id})
+  assert.equal(app.get('stream').textContent,'Play room')
   const phase = app.run('state.motion.phase')
-  const cycle = app.run("sampleCycle([{entity:'light.wall',mode:'rgb',interval_ms:500,i:0}],30)")
+  const cycle = plain(app.run("samplePlan(playPlan().tracks)"))
   assert.equal(cycle.period_ms,8500)
   assert.equal(cycle.targets[0].frames.length,256)
-  assert.deepEqual(JSON.parse(JSON.stringify(cycle.targets[0].frames)),target.frames)
+  assert.deepEqual(cycle.targets[0].frames,target.frames)
   assert.notDeepEqual(cycle.targets[0].frames[0],cycle.targets[0].frames[128])
   assert.equal(app.run("state.motion.phase"),phase)
-  // Rates share the Home Assistant budget. Cloud lights stay slow, and lights
-  // that cannot play are skipped with a reason instead of failing the room.
+  // Lights that cannot play are left out with a reason. One that is only
+  // unavailable stays in, because the player keeps trying it.
   app.run(`
     const link=(entity,extra={},light={})=>{
       directory.push({entity,name:entity,mode:'rgb',available:true,...extra})
-      const l={...structuredClone(state.lights[0]),...light}
-      state.lights.push(l)
-      return {l,i:state.lights.length-1,entity}
+      const id=addModel(1)
+      bindings[id]=entity
+      profiles[id]={...profiles[state.lights[0].id],name:entity}
+      state.lights.push({...structuredClone(state.lights[0]),id,...light})
     }
     const keep=state.lights.slice(),known=directory.length
-    let links=[...outputLinks(),...Array.from({length:4},(_,n)=>link('light.fast'+n))]
-    const rates=()=>playPlan(links).tracks.map(t=>t.interval_ms).join()
+    link('light.cloud',{source:'Govee'})
+    link('light.fixed',{transition:true},{color:'#ff0000'})
+    link('light.gone',{available:false})
+    link('light.dark',{},{on:false})
+    link('light.changed',{mode:'white'})
   `)
-  assert.equal(app.run('rates()'),'1000,1000,1000,1000,1000')
-  app.run("links=[links[0],link('light.cloud',{source:'Govee'}),link('light.fixed',{},{color:'#ff0000'}),link('light.gone',{available:false}),link('light.dark',{},{on:false}),link('light.changed',{mode:'white'})]")
-  assert.equal(app.run('rates()'),'500,15000,5000')
-  assert.match(app.run("playPlan(links).skipped.join('|')"),/unavailable.*off in this design.*capabilities changed/)
-  app.run("state.motion.paused=true;const moving=state.motion;state.motion=null")
-  assert.equal(app.run('rates()'),'5000,5000,5000')
+  const mixed=plain(app.run('({...playPlan(),plan:samplePlan(playPlan().tracks)})'))
+  assert.deepEqual(mixed.plan.targets.map(t=>[t.entity.slice(6),t.frames.length,!!t.cloud,!!t.transition]),
+    [['wall',256,false,false],['cloud',256,true,false],['fixed',1,false,true],['gone',256,false,false]])
+  assert.match(mixed.skipped.join('|'),/off in this design.*· its color support changed/)
+  assert.equal(app.run("const moving=state.motion;state.motion=null;samplePlan(playPlan().tracks).targets.every(t=>t.frames.length===1)"),true)
   app.run('state.motion=moving;state.lights=keep;directory.splice(known)')
   app.run("state.native={id:1,name:'<example>'};transport()")
   assert.match(app.get('transport').innerHTML,/&lt;example&gt;/)
@@ -307,38 +352,34 @@ async function effects(){
   app.run(`
     p.zoneLinks=['light.top','light.mid','light.base']
     directory.push(...p.zoneLinks.map(entity=>({entity,available:true,mode:'rgb'})))
-    const mapped=outputLinks().map(t=>({...t,mode:'rgb',interval_ms:2000}))
-    const packets=sampleCycle(mapped,30)
+    const packets=samplePlan(playPlan().tracks)
   `)
   await app.run('playDesign()')
-  const sent=calls.at(-1).targets
+  const sent=calls.at(-1).plan.targets
   assert.deepEqual(Array.from(sent,t=>t.entity),['light.top','light.mid','light.base'])
   assert.equal(new Set(sent.map(t=>t.frames[0].join())).size,3)
   sent.forEach((t,index)=>{
     assert.deepEqual(t.frames,JSON.parse(JSON.stringify(app.run('packets.targets['+index+'].frames'))))
     assert.notDeepEqual(t.frames[0],t.frames[80])
   })
-  await app.run('stopPlayback()')
-  assert.equal(app.run("p.zoneLinks[1]=p.zoneLinks[0];outputLinks()"),null)
-  assert.equal(app.run("p.zoneLinks[1]='light.unlinked';outputLinks()"),null)
-  assert.equal(app.run("delete p.zoneLinks;outputLinks().length"),1)
+  await app.run('stopPlayback(designId())')
+  assert.equal(app.run("p.zoneLinks[1]=p.zoneLinks[0];outputLinks().problem").includes('assigned twice'),true)
+  assert.equal(app.run("p.zoneLinks[1]='light.unlinked';playPlan().problem").includes('Open Shape'),true)
+  assert.equal(app.run("delete p.zoneLinks;outputLinks().links.length"),1)
   app.run(`
     p.lan='govee.0123456789abcdef'
     p.zoneLinks=['light.top','light.mid','light.base']
-    const localTracks=outputLinks().map(t=>({...t,mode:'rgb',interval_ms:200}))
-    const dv=sampleCycle(localTracks,30).targets
+    const direct=()=>samplePlan(playPlan().tracks).targets[0]
+    const whole=direct()
+    p.animateZones=true
+    const zoned=direct()
   `)
-  assert.equal(app.run('dv.length===1&&dv[0].dreamview&&dv[0].entity===p.lan&&dv[0].zones===3'),true)
-  assert.equal(app.run('dv[0].frames.every((f,j)=>f.every((c,z)=>c.join()===packets.targets[z].frames[j].join()))'),true)
-  assert.equal(app.run('sampleCycle([{...localTracks[0],interval_ms:500}],30).targets[0].dreamview'),undefined)
   // A direct light streams zones only after it was turned on for that light.
-  app.run(`
-    lanLights=[{entity:p.lan,name:'Direct',mode:'rgb',available:true}]
-    const plan=()=>playPlan(outputLinks()).tracks[0].interval_ms
-  `)
-  assert.equal(app.run('plan()'),500)
-  assert.equal(app.run('p.animateZones=true;plan()'),100)
-  app.run("delete p.animateZones;lanLights=[];delete p.lan;delete p.zoneLinks")
+  assert.equal(app.run('whole.entity===p.lan&&whole.zones'),undefined)
+  assert.equal(app.run('whole.alias'),'light.wall')
+  assert.equal(app.run('zoned.zones'),3)
+  assert.equal(app.run('zoned.frames.every((f,j)=>f.every((c,z)=>c.join()===packets.targets[z].frames[j].join()))'),true)
+  app.run("delete p.animateZones;delete p.lan;delete p.zoneLinks")
   app.run("state.motion=null;state.field='x';state.colors=[{x:0,c:'#000000'},{x:1,c:'#ffffff'}]")
   assert.equal(app.run("samples().every((c,z)=>c===sample(lightMap(testLight,0).position(z)[0]))"),true)
   app.run("p.kind='tv4';p.corner=1;p.zones=12;syncLight(testLight);const tvMap=lightMap(testLight,0)")
@@ -367,7 +408,7 @@ async function effects(){
   app.run("updateLayout(fixtureList().filter(d=>d.entity!==bindings[placed.id]).map(device=>({device,checked:true})))")
   assert.equal(app.run("state.lights.map(l=>l.kind).join()"),'wall,wall,strip,strip,tv4')
   assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'3,3,24,15,10')
-  assert.equal(app.run("outputLinks().map(t=>t.entity).join()"),'light.wall,govee.side,govee.roof,govee.strip,govee.tv')
+  assert.equal(app.run("outputLinks().links.map(t=>t.entity).join()"),'light.wall,govee.side,govee.roof,govee.strip,govee.tv')
   app.run(`
     lanLights.push(lan('H7075','front'))
     reconcileFixtures()
@@ -457,5 +498,5 @@ async function effects(){
   console.log('Passed automatic discovery, geometry, routing and two identical fixtures')
   console.log('Passed zone sampling, movement, rotation, TV reversal, per-zone frames and playback')
   console.log('Passed editor initialization, import, preview guard, reload, saved rooms and playback')
-  console.log('Passed mode switching and saving, renaming, moving and deleting light effects')
+  console.log('Passed mode switching and saving, renaming, playing and deleting light effects')
 })().catch(e=>{console.error(e);process.exitCode=1})

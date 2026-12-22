@@ -115,7 +115,7 @@ function scanInventory(){
     // Keep an unmatched Govee HA path available by explicit choice. It
     // can still report "on" long after a wall switch cuts the power.
     const missingLan=(device.lanKey||device.lanCandidates||modelCode(device)&&device.source!=='Bluetooth')&&!actualSegments(device)
-    if(device.available&&(device.source||device.companion)&&!missingLan&&!siblingController(device)){
+    if(device.available&&device.source&&!missingLan&&!siblingController(device)){
       entries.push({device,saved})
     }else manual.push(device)
   }
@@ -155,11 +155,11 @@ function scanAction(i,placeAfter=false){
     toast('Paired with '+lan.model+' over LAN')
   }
 }
-// Use the same validated single-frame endpoint as Studio. Never switch a
-// saved route or include the other devices in the current layout.
+function lanPlaying(lan){return running.tracks.some(t=>t.entity===lan.entity)}
+// Never switch a saved route or include other devices of the current layout.
 function testLan(i){
   const lan=lanLights[i]
-  if(!lan||lanScanning||busy||starting||workspace.preview||running.active)return
+  if(!lan||lanScanning||busy||starting||workspace.preview||lanPlaying(lan))return
   const {device,saved}=scanEntry(lan,fixtureList())
   const name=saved!=null?profileFor(saved).name:device.name
   modal('Test direct LAN','<p><b>'+esc(name)+'</b><br>'+esc(lan.name)+' · '+esc(lan.ip)+'</p>'+
@@ -167,13 +167,12 @@ function testLan(i){
     '<p id="testStatus" role="status"></p><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="testBlue" class="primary">Send blue</button></div>')
   const button=$('testBlue'),status=$('testStatus')
   button.onclick=async()=>{
-    if(busy||running.active||starting||lanScanning)return
+    if(busy||lanPlaying(lan)||starting||lanScanning)return
     busy=true;button.disabled=true;updateStatus()
     status.textContent='Sending…'
     try{
-      const response=await api('apply',{targets:[{entity:lan.entity,level:35,rgb:[0,0,255]}]})
-      const result=response.results[0]
-      status.textContent=result.sent?'Sent over LAN. Check which light turned blue. The controller does not confirm delivery.':result.error||'No command sent.'
+      await api('test',{entity:lan.entity})
+      status.textContent='Sent over LAN. Check which light turned blue. The controller does not confirm delivery.'
     }catch(e){status.textContent='Test failed. '+e.message}
     finally{busy=false;updateStatus()}
   }
@@ -201,7 +200,7 @@ function scanCard({lan,device,saved,review},i){
       '<span class="mapView" data-kind="'+esc(p.kind)+'">'+diagram(p,{icon:'Lights'})+'</span>'+
       '<small>Shape preview · '+esc(map)+(review!=null?' · Possible duplicate':'')+'</small></button>'+
     '<div class="scanActions">'+
-      (!lan||workspace.preview?'':'<button class="bare lanTest" onclick="testLan('+i+')" '+(running.active||busy||starting?'disabled':'')+'>Test</button>')+
+      (!lan||workspace.preview?'':'<button class="bare lanTest" data-index="'+i+'" onclick="testLan('+i+')" '+(lanPlaying(lan)||busy||starting?'disabled':'')+'>Test</button>')+
       (saved!=null?'<button class="bare" onclick="deviceInfo('+saved+')">Configure</button>':'')+
       '<button class="secondary" onclick="'+select+'">'+action+'</button></div></article>'
 }

@@ -13,7 +13,7 @@ const workspaceStore={
   }
 }
 async function api(name,payload){
-  let opts={cache:'no-store',headers:{'X-LED-Studio':'1'},signal:AbortSignal.timeout(name==='apply'?250000:14000)}
+  let opts={cache:'no-store',headers:{'X-LED-Studio':'1'},signal:AbortSignal.timeout(name==='items'?40000:14000)}
   if(payload){opts.method='POST';opts.body=JSON.stringify(payload);opts.headers['Content-Type']='application/json'}
   let r=await fetch('./api/'+name,opts)
   if(!r.ok){
@@ -86,6 +86,7 @@ async function flushWorkspace(){
       let saved=await api('workspace',{rev:workspace.rev,data:workspace.data})
       workspace.rev=saved.rev
       if(latestError.startsWith('Save failed'))reportError('')
+      syncItems()
       return true
     }catch(e){
       dirty=true;conflict=e.status===409
@@ -97,7 +98,7 @@ async function flushWorkspace(){
 }
 window.addEventListener('pagehide',()=>{if(workspace&&dirty&&!saving&&!conflict)flushWorkspace()})
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&workspace&&typeof storeLayout==='function'){storeLayout();flushWorkspace()}})
-let lanLights=[],lanScanning=false,lanMessage=''
+let lanLights=[],lanScanning=false,lanMessage='',homeFound=false
 function localKey(key){return typeof key==='string'&&key.startsWith('govee.')}
 function routed(id){return profiles[id]?.lan||bindings[id]}
 function lookup(key){return (localKey(key)?lanLights:directory).find(d=>d.entity===key)}
@@ -113,6 +114,7 @@ async function scan(refresh=false){
   if(page==='Devices')manager()
   // Discovery is read-only, including in preview mode. Either service can work alone.
   const [home,lan]=await Promise.allSettled([api('lights'),api('govee',{refresh:refresh===true})])
+  homeFound=home.status==='fulfilled'
   directory=home.value||[]
   lanLights=lan.value||[]
   lanMessage=lan.reason?.message||''
@@ -122,6 +124,7 @@ async function scan(refresh=false){
   if(home.status==='rejected')reportError('Discovery failed. '+home.reason.message+' · Home Assistant lights unavailable.')
   else if(latestError.startsWith('Discovery'))reportError('')
   render()
+  syncItems()
 }
 function removeExamples(){
   change(()=>{
@@ -238,100 +241,84 @@ async function diagnostics(){
     elem('copyLogs').onclick=async e=>{try{await navigator.clipboard.writeText(stats.textContent+'\n'+log.textContent);e.target.textContent='Copied'}catch{let range=document.createRange();range.selectNodeContents(log);window.getSelection().removeAllRanges();window.getSelection().addRange(range)}}
   }catch(e){stats.textContent=e.message}
 }
-let running={active:false,tracks:[]}, playbackRequest=0, monitorTimer, starting=false
+// What the app is playing. It keeps going when this page is closed.
+let running={active:[],tracks:[],items:null,companion:null}
+let playbackRequest=0,monitorTimer,starting=false
+const isPlaying=id=>running.active.some(run=>run.id===id)
+const plural=(n,word)=>n+' '+word+(n===1?'':'s')
 function renderPlayback(){
-  const active=running.active
-  elem('stream').hidden=active||page!=='Studio'||!state.lights.some(l=>bindings[l.id])
-  elem('stream').disabled=busy||starting||lanScanning
-  elem('stream').textContent=starting?'Starting…':workspace.preview?'Preview only · Setup':editorMode==='room'?'Play room':'Try on light'
-  elem('playStatus').hidden=!active
-  elem('stopStream').disabled=running.stopping
-  const tests=document.querySelectorAll('.lanTest')
-  for(const button of tests)button.disabled=active||busy||starting||lanScanning
-  const last=elem('lastRun')
-  last.hidden=active||!running.tracks.length||page!=='Studio'
-  if(!last.hidden)last.textContent='Last playback · '+deliveryCounts()+' · Details'
-  const stop=elem('stopDetails')
-  if(stop)stop.hidden=!active
-  if(active){
-    const failed=running.tracks.filter(t=>t.state==='failed').length
-    const total=running.tracks.length
-    const time=running.duration?Math.max(0,running.duration-running.elapsed)+'s left · ':''
-    elem('playing').textContent=running.stopping?'Finishing pending commands…':
-      'Playing · '+(total-failed)+' of '+total+' lights · '+time+(failed?failed+' failed · ':'')+deliveryCounts()
+  const active=running.active,restoring=running.tracks.filter(t=>t.state==='restoring')
+  const stream=elem('stream')
+  stream.hidden=page!=='Studio'||!state.lights.some(l=>routed(l.id))
+  stream.disabled=busy||starting||lanScanning
+  stream.textContent=starting?'Starting…':workspace.preview?'Preview only · Setup':
+    isPlaying(designId())?'Update lights':editorMode==='room'?'Play room':'Turn on'
+  const box=elem('playStatus')
+  box.hidden=!active.length&&!restoring.length
+  const rows=active.map((run,i)=>
+    '<div class="playRow"><button class="playing" onclick="showPlayback()"><span><b>'+esc(run.name)+'</b> · '+esc(runSummary(run))+'</span></button>'+
+    '<button class="danger" onclick="stopPlayback(running.active['+i+'].id)">Stop</button></div>').join('')+
+    (restoring.length?'<div class="playRow"><button class="playing waiting" onclick="showPlayback()">Putting '+plural(restoring.length,'light')+' back…</button></div>':'')
+  if(box.shown!==rows)box.innerHTML=box.shown=rows
+  for(const button of document.querySelectorAll('.lanTest')){
+    const lan=lanLights[+button.dataset.index]
+    button.disabled=!lan||lanPlaying(lan)||busy||starting||lanScanning
   }
-  const box=elem('playStats')
-  if(box){
-    box.textContent=playbackSummary()
+  for(const button of document.querySelectorAll('[data-play]')){
+    const id=button.dataset.play,on=isPlaying(id)
+    button.hidden=!on&&!running.items?.[id]
+    button.disabled=starting
+    button.textContent=on?'Stop':'Play'
   }
+  const details=elem('playStats')
+  if(details)details.textContent=playbackSummary()
+  if(page==='Studio')modeHint()
 }
-function deliveryCounts(){
-  let ha=0,lan=0,errors=0
-  for(const t of running.tracks){
-    if(localKey(t.entity))lan+=t.accepted
-    else ha+=t.accepted
-    errors+=t.failed
-  }
-  return [ha&&ha+' accepted by HA',lan&&lan+' sent over LAN',errors&&errors+' errors'].filter(Boolean).join(' · ')||'No commands yet'
+function runSummary(run){
+  const failing=running.tracks.filter(t=>t.item===run.id&&t.state==='retrying').length
+  // A light effect waits while a room is using its light.
+  const taken=run.kind==='effect'&&running.active.some(r=>r.kind==='room'&&run.lights.every(key=>r.lights.includes(key)))
+  const device=run.kind==='effect'&&myDevices().find(d=>routed(d.id)===run.lights[0])
+  return taken?'waiting for the room':(device?'on for '+device.name:'playing on '+plural(run.lights.length,'light'))+
+    (failing?' · '+failing+' not responding':'')
 }
 function playbackSummary(){
-  if(!running.tracks.length)return 'No playback yet.'
-  return (running.active?'Current run':'Last run')+' · '+running.elapsed+'s\n'+running.tracks.map(t=>
-    routeName(t.entity)+' · '+t.route+' · '+t.state+(t.last_error?' · Last error · '+t.last_error:'')+'\n'+t.accepted+(localKey(t.entity)?' sent':' accepted')+' · '+t.failed+' errors · '+t.skipped+' skipped · '+t.unchanged+' unchanged\n'+
-    t.hz+' updates/s · '+(t.latency_ms===null?'Waiting':t.latency_ms+(localKey(t.entity)?' ms last send':' ms last response'))).join('\n\n')+
-    (skippedLights.length?'\n\nSkipped\n'+skippedLights.join('\n'):'')
+  if(!running.tracks.length)return 'Nothing is playing.'
+  const states={starting:'Starting',playing:'Playing',retrying:'Not responding, trying again',restoring:'Putting back'}
+  return running.tracks.map(t=>{
+    const name=running.active.find(run=>run.id===t.item)?.name
+    return routeName(t.entity)+' · '+t.route+'\n'+states[t.state]+(name&&t.state==='playing'?' · '+name:'')+(t.last_error?' · '+t.last_error:'')+'\n'+
+      t.accepted+(localKey(t.entity)?' sent':' accepted')+' · '+t.failed+' errors · '+t.hz+' updates/s'+(t.latency_ms===null?'':' · '+t.latency_ms+' ms')
+  }).join('\n\n')
 }
 function showPlayback(){
-  modal('Playback details','<p>Rates count Home Assistant acceptances or local sends. Govee UDP delivery is unconfirmed. Stop ends updates and requests release of DreamView.</p><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="danger" id="stopDetails" onclick="closeModal();stopPlayback()">Stop</button></div>')
+  modal('Playback details','<p>Home Assistant confirms each command. Govee LAN lights do not, so those only count as sent.</p><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="primary" onclick="closeModal()">Done</button></div>')
   renderPlayback()
 }
 function scheduleStatus(){
   clearTimeout(monitorTimer)
-  if(!document.hidden)monitorTimer=setTimeout(()=>checkPlayback(),running.active?2500:15000)
+  if(!document.hidden)monitorTimer=setTimeout(()=>checkPlayback(),
+    running.tracks.some(t=>t.state==='restoring')?800:running.tracks.length?2500:15000)
 }
-async function checkPlayback(body){
+// Only the answer to the latest request counts.
+async function checkPlayback(body,route='playback'){
   const id=++playbackRequest
   clearTimeout(monitorTimer)
   try{
-    const result=await api('playback',body)
-    if(id!==playbackRequest)return
-    let ended=running.active&&!result.active
-    running=result
-    if(latestError.startsWith('Playback status'))reportError('')
-    if(ended)toast(result.tracks.some(t=>t.state==='failed')?'Playback ended with errors. See Logs.':'Playback stopped')
-    renderPlayback()
+    const result=await api(route,body)
+    if(id===playbackRequest){
+      running=result
+      if(latestError.startsWith('Playback'))reportError('')
+      renderPlayback()
+    }
     return true
   }catch(e){
-    if(id===playbackRequest){
-      reportError('Playback '+(body?.action||'status')+' failed. '+e.message+' · Check Logs or reopen the app.')
-      if(body)setTimeout(()=>checkPlayback(),1500)
-    }
+    if(route==='items')throw e
+    if(body||id===playbackRequest)reportError('Playback '+(body?.action||'status')+' failed. '+e.message+' · Check Logs or reopen the app.')
     return false
   }finally{if(id===playbackRequest)scheduleStatus()}
 }
-function stopPlayback(){return checkPlayback({action:'stop'})}
-function sampleCycle(selections,duration){
-  const m=state.motion,phase=m?.phase
-  const targets=selections.map(({entity,interval_ms,i})=>({
-    entity,interval_ms,level:Math.round(output(i).v),frames:[],
-    ...(localKey(entity)&&interval_ms<500?{dreamview:true,zones:state.lights[i].zones}:{})
-  }))
-  try{
-    for(let j=0;j<256;j++){
-      if(m)m.phase=shifted(phase+(m.reverse?-1:1)*j/256)
-      selections.forEach(({i,mode,zone},k)=>{
-        if(targets[k].dreamview){
-          const map=lightMap(state.lights[i],i)
-          targets[k].frames.push(Array.from({length:targets[k].zones},(_,z)=>rgb(map.color(z))))
-          return
-        }
-        const o=output(i,zone)
-        targets[k].frames.push(mode==='white'?o.k:rgb(o.c))
-      })
-    }
-  }finally{if(m)m.phase=phase}
-  return {action:'start',targets,duration,period_ms:m?Math.round(8500/m.speed):8500}
-}
+function stopPlayback(id){return checkPlayback({action:'stop',id})}
 async function startStudio(){
   try{
     workspace=await api('workspace')
@@ -346,6 +333,7 @@ async function startStudio(){
     // Observe only after the first render has initialized all device paths and effects.
     new ResizeObserver(fit).observe(stage)
     await Promise.all([scan(),checkPlayback()])
+    syncItems()
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!starting)checkPlayback()})
   }catch(e){reportError('LED Studio could not start. '+e.message+' · Reload the app or check the Supervisor log.')}
 }

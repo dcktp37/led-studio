@@ -2,17 +2,20 @@
 
 LED Studio now does two things, with a switch between them at the top of the editor.
 
-- **Room** plays one animation across all of your lights. One button starts it and one stops it. LED Studio picks the update speed for each light.
-- **Light effect** saves an animation to one light, to turn on and off later from the LED Studio card or an automation.
-- **Save** updates what you have open. Use the pencil to rename it or save a copy. Deleting or renaming a light effect also changes it on the light.
-- Removed **Follow room**, rejoin rules, timers, per-light overrides, the playback target dialog and **Apply frame**. A room controls its lights until you stop it.
-- Dimmers and on/off lights are now skipped when a room plays.
+- **Room** plays one animation across all of your lights. One button starts it and one stops it.
+- **Light effect** saves an animation to one light, to turn on and off later.
+- When you stop, each light goes back to what it was doing before.
+- With the integration, every saved room and effect is a switch in Home Assistant. The LED Studio card lists the effects of each light.
+- The app now plays effects too, so they work on Govee LAN lights and lights with separate zones.
+- Play up to 24 lights at once. Playback continues after a restart, and lights that stop responding are tried again.
+- **Save** updates what you have open. Use the pencil to rename it or save a copy.
+- Removed **Follow room**, rejoin rules, timers, per-light overrides, the playback target dialog and **Apply frame**.
 
-Before you update:
+To update:
 
-- **Update both the app and the integration**, then restart Home Assistant Core and refresh your dashboards.
-- The extra **· LED Studio** light entities are removed and their effects move to the original light. Change dashboards and automations that used them to the LED Studio card or the `led_studio.control` action.
-- Saved scenes are kept under **Saved → Rooms**. Effects that older versions saved to a light stay there but are not listed in the app. Remove them with the `led_studio.remove_effect` action.
+- **Update both the app and the integration**, restart Home Assistant, refresh your dashboards and open LED Studio once.
+- Saved scenes are kept under **Saved → Rooms**. Effects that older versions saved to a light are gone and need to be made again.
+- The extra **· LED Studio** light entities and the `led_studio` actions are gone. Use the new switches or the card in dashboards and automations.
 
 ## 0.3.0-alpha.1
 

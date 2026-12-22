@@ -6,6 +6,7 @@
   ],
   "config_flow": true,
   "dependencies": [
+    "http",
     "light"
   ],
   "documentation": "https://github.com/dcktp37/led-studio",

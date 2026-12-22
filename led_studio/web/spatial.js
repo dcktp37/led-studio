@@ -47,27 +47,26 @@ function fixtureOutput(l,i,z){
   const index=z??p.sampleZone
   return Number.isInteger(index)&&index>=0&&index<l.zones?map.color(index):map.blend()
 }
+// Every Home Assistant or LAN light that this design controls.
 function outputLinks(){
-  const targets=[],seen=new Set()
+  const links=[],seen=new Set()
   for(const [i,l] of state.lights.entries()){
     const parent=routed(l.id)
     if(!parent)continue
-    const links=localKey(parent)?null:profileFor(l.id).zoneLinks
-    if(links&&(!Array.isArray(links)||links.length!==l.zones||links.includes(parent)||
-       links.some(key=>directory.find(d=>d.entity===key)?.mode!=='rgb'))){
-      modal('Check zone assignments','<p>'+esc(label(l))+' has missing or incompatible color entities. Open Shape to review its outputs.</p>')
-      return null
+    const zones=localKey(parent)?null:profileFor(l.id).zoneLinks
+    if(zones&&(!Array.isArray(zones)||zones.length!==l.zones||zones.includes(parent)||
+       zones.some(key=>directory.find(d=>d.entity===key)?.mode!=='rgb'))){
+      return {links,problem:label(l)+' has missing or incompatible zone outputs. Open Shape to review them.'}
     }
-    for(const [index,entity] of (links||[parent]).entries()){
+    for(const [index,entity] of (zones||[parent]).entries()){
       if(seen.has(entity)){
-        modal('Duplicate output','<p>'+esc(entity)+' is assigned twice. Remove the extra fixture or change its zone assignment.</p>')
-        return null
+        return {links,problem:entity+' is assigned twice. Remove the extra light or change its zone assignment.'}
       }
       seen.add(entity)
-      targets.push({l,i,entity,zone:links?index:undefined})
+      links.push({l,i,entity,zone:zones?index:undefined})
     }
   }
-  return targets
+  return {links}
 }
 
 const shapeLabels={point:'Bulb',wall:'Wall light',bar:'Light bar',strip:'Strip',tv3:'TV · 3 sides',tv4:'TV · 4 sides'}

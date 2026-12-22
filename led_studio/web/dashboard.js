@@ -1,14 +1,15 @@
 'use strict'
 // LED Studio does two things. Room plays one animation across every light on
-// the canvas. Light effect saves one animation to a single light.
+// the canvas. Light effect saves one animation for a single light. The app
+// plays both, so this page only has to hand over a sampled animation.
 const modeText={
   room:['Room','Arrange your lights, then play one animation across all of them.'],
-  effect:['Light effect','Design an animation for one light and save it there. Turn it on and off later in Home Assistant.']
+  effect:['Light effect','Design an animation for one light and save it. Turn it on and off here or in Home Assistant.']
 }
 const kindOf=item=>item.kind==='effect'?'effect':'room'
 const newId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
 for(const item of scenes)item.id||=newId()
-let publishing=false,skippedLights=[]
+let publishing=false
 
 function newDesign(){
   return {group:'My layout',lights:[],pal:-1,colors:effectStops(0),level:82,motion:{...optionsFor(0),paused:reduceMotion}}
@@ -42,10 +43,20 @@ function restoreEffect(){
 function modeUI(){
   $('modeSwitch').innerHTML=Object.entries(modeText).map(([mode,[name]])=>
     '<button data-mode="'+mode+'" class="'+(mode===editorMode?'active':'')+'" aria-pressed="'+(mode===editorMode)+'" onclick="switchMode(this.dataset.mode)">'+name+'</button>').join('')
-  const problem=editorMode==='effect'&&state.lights.length&&!lanScanning&&connection!=='Connecting'?effectProblem():''
-  $('modeHint').textContent=problem?problem+' You can still save the design in LED Studio.':modeText[editorMode][1]
-  $('modeHint').classList.toggle('problem',!!problem)
+  modeHint()
   $('room').textContent=openItem()?.name||(editorMode==='room'?state.group:'New light effect')
+}
+function modeHint(){
+  const ready=!lanScanning&&connection!=='Connecting'
+  const problem=ready&&editorMode==='effect'&&state.lights.length?playPlan().problem||companionNote():''
+  $('modeHint').textContent=problem||modeText[editorMode][1]
+  $('modeHint').classList.toggle('problem',!!problem)
+}
+// Playing works without the integration, but nothing shows up in Home Assistant.
+function companionNote(){
+  if(!running.items||workspace.preview)return ''
+  return !running.companion?'Install the LED Studio integration to turn saved designs on and off in Home Assistant.':
+    running.companion!==workspace.version?'The LED Studio integration is version '+running.companion+' and this app is '+workspace.version+'. Update both, then restart Home Assistant.':''
 }
 
 // An effect belongs to its light. Choosing another light starts a new one.
@@ -117,54 +128,83 @@ function nameDialog(){
 async function storeItem(item,name){
   item.name=name
   item.state=JSON.parse(snapshot())
-  const problem=editorMode==='effect'?effectProblem():'',room=editorMode==='room'
-  // Sample now, in case the canvas changes while the workspace is saving.
-  const cycle=room||problem?null:sampleCycle(playPlan(outputLinks()).tracks,0)
-  if(!room&&item.light)item.light.stale=true
+  const {problem}=playPlan(),draft='draft-'+editorMode,room=editorMode==='room'
+  const target=room?'':label(state.lights[0])
   publishing=true
   storeLayout();persist();render()
   try{
     if(!await flushWorkspace())return toast('Save failed. See Logs.')
-    if(room)return toast('Room saved')
-    if(problem)return modal('Saved in LED Studio only','<p>'+esc(problem)+'</p><p>Your design is safe. Save it again once this is fixed to add it to the light.</p><div class="actions"><button class="primary" onclick="closeModal()">OK</button></div>')
-    await publishEffect(item,cycle)
+    if(!await syncItems(item))return
+    if(problem)return modal('Saved in LED Studio only','<p>'+esc(problem)+'</p><p>Your design is safe, but it cannot play yet. Save it again once this is fixed.</p><div class="actions"><button class="primary" onclick="closeModal()">OK</button></div>')
+    // Keep playing under the new name.
+    if(isPlaying(draft))await checkPlayback({action:'start',id:item.id})
+    toast(room?'Room saved':'Saved for '+target)
   }finally{
     publishing=false
-    if(page==='Studio')toolbar()
+    if(page==='Studio')render()
   }
 }
-async function publishEffect(item,{targets,period_ms}){
-  const target=targets[0],previous=item.light
+
+// The app plays saved designs by itself, so it needs its own sampled copy.
+// A fingerprint tells when a design, a device profile or a light has changed.
+const PLAN_VERSION=1
+function fingerprint(item){
+  const lights=item.state.lights.map(l=>[data[l.id].mode,profiles[l.id],linkKeys(l).map(key=>{
+    const d=lookup(key)
+    return [key,d?.mode,d?.source,d?.transition,d?.minK,d?.maxK]
+  })])
+  const text=JSON.stringify([PLAN_VERSION,item.name,kindOf(item),item.state,lights])
+  let a=0xdeadbeef,b=0x41c6ce57
+  for(let i=0;i<text.length;i++){
+    const c=text.charCodeAt(i)
+    a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677)
+  }
+  return (a>>>0).toString(36)+(b>>>0).toString(36)
+}
+function linkKeys(l){return [...new Set([routed(l.id),bindings[l.id],...(profiles[l.id]?.zoneLinks||[])])].filter(Boolean)}
+// After a partial scan, an incomplete copy must not replace a good one.
+function fullyKnown(item){
+  const sources=directory.some(d=>d.source)
+  return item.state.lights.every(l=>linkKeys(l).every(key=>lookup(key)&&(localKey(key)||sources)))
+}
+const unplayable={}
+let syncQueue=Promise.resolve(true)
+function syncItems(saved){return syncQueue=syncQueue.then(()=>sendItems(saved))}
+async function sendItems(saved){
+  if(!running.items||!homeFound||lanScanning||conflict)return !saved||(toast('Saved. Scan lights to finish.'),false)
+  const changed=scenes.filter(item=>item.state?.lights.every(l=>data[l.id])&&
+    (item===saved||!running.items[item.id]||fullyKnown(item))&&
+    ![running.items[item.id],unplayable[item.id]].includes(fingerprint(item)))
+  const gone=Object.keys(running.items).filter(id=>!scenes.some(item=>item.id===id))
+  if(!changed.length&&!gone.length)return true
   try{
-    await api('publish',{name:item.name,period_ms,target})
+    // Never let a page that was left open undo what another one saved.
+    if(saving)await saving
+    if((await api('workspace')).rev!==workspace.rev)return !saved
+    for(const id of gone)await checkPlayback({id,remove:true},'items')
+    for(const item of changed){
+      const hash=fingerprint(item),plan=planFor(item.state)
+      if(plan)await checkPlayback({id:item.id,name:item.name,kind:kindOf(item),hash,plan},'items')
+      else{
+        unplayable[item.id]=hash
+        if(running.items[item.id])await checkPlayback({id:item.id,remove:true},'items')
+      }
+    }
+    if(latestError.startsWith('Saved design'))reportError('')
+    return true
   }catch(e){
-    return reportError('Effect saved in LED Studio, but not on the light. '+e.message)
-  }
-  if(latestError.startsWith('Effect'))reportError('')
-  item.light={entity:target.entity,name:item.name}
-  persist()
-  await flushWorkspace()
-  toast('Saved to '+(lookup(target.entity)?.name||target.entity))
-  if(previous&&(previous.entity!==target.entity||previous.name!==item.name)){
-    try{await unpublish(previous)}
-    catch(e){reportError('Effect saved, but the old "'+previous.name+'" is still on '+previous.entity+'. '+e.message)}
+    reportError('Saved design could not be handed to the player. '+e.message)
+    return false
   }
 }
-function unpublish({entity,name}){return api('publish',{name,remove:true,target:{entity}})}
-function effectProblem(){
-  const l=state.lights[0]
-  if(!l)return 'Choose a light first.'
-  const name=label(l),key=bindings[l.id],d=lookup(key)
-  if(workspace.preview)return 'Preview only is on, so nothing is sent to your lights.'
-  if(!key)return name+' is a virtual light.'
-  if(lanScanning)return 'Lights are still loading.'
-  if(localKey(routed(l.id)))return name+' is controlled directly over Govee LAN. Saving effects to these lights is not supported yet.'
-  if(profileFor(l.id).zoneLinks)return name+' uses a separate output for each zone. Saving effects to these lights is not supported yet.'
-  if(!d?.available)return name+' is unavailable in Home Assistant.'
-  if(!d.companion)return 'Install or update the LED Studio integration in Home Assistant to save effects to '+name+'.'
-  if(d.mode!=='rgb')return name+' does not support color.'
-  if(!Math.round(output(0).v))return name+' is off in this design.'
-  return ''
+function planFor(design){
+  const open=state
+  state=structuredClone(design)
+  try{
+    state.lights.forEach(initLight)
+    const {tracks,problem}=playPlan()
+    return problem?null:samplePlan(tracks)
+  }finally{state=open}
 }
 
 function loadScene(i){
@@ -180,77 +220,100 @@ function loadScene(i){
 }
 function removeScene(i){
   const item=scenes[i]
-  modal(kindOf(item)==='room'?'Delete room?':'Delete light effect?','<p>'+esc(item.name)+(item.light?' will also be removed from '+esc(lookup(item.light.entity)?.name||item.light.entity)+'.':'')+'</p>'+
-    '<div id="deleteError" class="ledError" role="alert"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="danger" id="delete">Delete</button></div>')
-  let localOnly=false
-  $('delete').onclick=async()=>{
+  modal(kindOf(item)==='room'?'Delete room?':'Delete light effect?','<p>'+esc(item.name)+' will also disappear from Home Assistant.</p>'+
+    '<div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="danger" id="delete">Delete</button></div>')
+  $('delete').onclick=()=>{
     if(publishing)return
-    if(item.light&&!localOnly){
-      publishing=true;$('delete').disabled=true
-      try{await unpublish(item.light)}
-      catch(e){
-        localOnly=true
-        $('deleteError').textContent='Could not remove it from the light. '+e.message
-        $('delete').textContent='Delete here only'
-        return
-      }finally{publishing=false;$('delete').disabled=false}
-    }
     scenes.splice(scenes.indexOf(item),1)
     persist();closeModal();render()
+    return flushWorkspace()
   }
 }
 function itemCard(item,i){
-  const {state:s,light}=item
-  const detail=kindOf(item)==='room'?s.lights.length+' light'+(s.lights.length===1?'':'s'):
-    (data[s.lights[0]?.id]?.name||'No light')+' · '+(!light?'LED Studio only':light.stale?'Light has an older version':'Saved to light')
-  return '<div class="card"><button class="tile" onclick="loadScene('+i+')"><canvas data-item="'+i+'"></canvas>'+(s.motion?icon('play'):'')+esc(item.name)+'</button>'+
-    '<div class="line"><small>'+esc(detail)+'</small><button class="bare" onclick="removeScene('+i+')">Delete</button></div></div>'
+  const {state:s}=item
+  const detail=kindOf(item)==='room'?plural(s.lights.length,'light'):data[s.lights[0]?.id]?.name||'No light'
+  return '<div class="card"><button class="tile" onclick="loadScene('+i+')"><canvas data-item="'+i+'"></canvas>'+esc(item.name)+'</button>'+
+    '<div class="line"><small>'+esc(detail)+'</small><div class="row"><button class="bare" onclick="removeScene('+i+')">Delete</button>'+
+    '<button class="secondary" data-play="'+esc(item.id)+'" aria-label="Play or stop '+esc(item.name)+'" onclick="playItem(this.dataset.play)" hidden></button></div></div></div>'
 }
 function collection(){
   const group=(mode,title,empty)=>{
     const cards=scenes.map((item,i)=>kindOf(item)===mode?itemCard(item,i):'').join('')
     return '<h2>'+title+'</h2>'+(cards?'<div class="collection">'+cards+'</div>':'<p>'+empty+'</p>')
   }
-  $('other').innerHTML='<div class="line title"><h1>Saved</h1></div>'+
+  $('other').innerHTML='<div class="line title"><h1>Saved</h1></div>'+(scenes.length&&companionNote()?'<p>'+esc(companionNote())+'</p>':'')+
     '<section class="savedGroup">'+group('room','Rooms','No saved rooms yet. Arrange lights in Room and choose Save.')+'</section>'+
     '<section class="savedGroup">'+group('effect','Light effects','No saved effects yet. Design one in Light effect and choose Save.')+'</section>'
   $('other').querySelectorAll('canvas').forEach(c=>sceneThumbnail(c,scenes[+c.dataset.item].state))
+  renderPlayback()
 }
 
-// Pick the fastest safe rate for each light, within the limits in server.py.
+// Cloud integrations have tight daily limits, so the app updates them slowly.
 const cloudSources=['Govee','GoveeLife','Tuya']
-function playPlan(links){
-  const tracks=[],skipped=[]
+const MAX_LIGHTS=24
+const designId=()=>openItem()?.id||'draft-'+editorMode
+// Decide which lights of the open design can play. Lights that are unavailable
+// right now are included, because the app keeps trying them.
+function playPlan(){
+  const {links,problem}=outputLinks(),tracks=[],skipped=[]
+  if(problem)return {links,tracks,skipped,problem}
   for(const {l,i,entity,zone} of links){
-    const d=lookup(entity)
-    const reason=!d?.available?'unavailable':!['rgb','white'].includes(d.mode)?'no color control':
-      d.mode!==data[l.id].mode?'capabilities changed':!Math.round(output(i).v)?'off in this design':''
+    const d=lookup(entity),mode=data[l.id].mode,local=localKey(entity)
+    const reason=!d&&!local?'not found in Home Assistant':!['rgb','white'].includes(mode)?'no color control':
+      d&&d.mode!==mode?'its color support changed':!Math.round(output(i).v)?'off in this design':''
     if(reason){skipped.push(label(l)+(zone==null?'':' · Zone '+(zone+1))+' · '+reason);continue}
-    const fixed=!!(l.color||l.k),moving=!!state.motion&&!fixed
-    const stream=localKey(entity)&&profileFor(l.id).animateZones&&!fixed&&l.zones>=2&&l.zones<=64
-    const interval_ms=stream?(moving?100:200):!moving?5000:cloudSources.includes(d.source)?15000:0
-    tracks.push({i,entity,zone,mode:d.mode,interval_ms})
+    tracks.push({l,i,entity,zone,mode,d,local})
   }
-  const shared=tracks.filter(t=>!t.interval_ms)
-  const used=tracks.filter(t=>t.interval_ms>=500).reduce((sum,t)=>sum+1000/t.interval_ms,0)
-  const rate=[500,1000,2000].find(ms=>used+shared.length*1000/ms<=6)||5000
-  for(const t of shared)t.interval_ms=rate
-  return {tracks,skipped}
+  return {links,tracks,skipped,problem:!links.length?(editorMode==='effect'&&state.lights[0]?label(state.lights[0])+' is a virtual light.':'None of these lights are linked to a real light.'):
+    !tracks.length?'Nothing to play. '+skipped.join('. ')+'.':
+    tracks.length>MAX_LIGHTS?'LED Studio can play up to '+MAX_LIGHTS+' lights at once and this design has '+tracks.length+'. Separate zones count as one light each. Turn some off to leave them out.':''}
+}
+// One frame for a fixed color. Otherwise a full cycle that repeats seamlessly.
+function samplePlan(tracks){
+  const m=state.motion,phase=m?.phase
+  const targets=tracks.map(({l,i,entity,mode,d,local})=>{
+    const zoned=local&&profileFor(l.id).animateZones&&!l.color&&l.zones>=2&&l.zones<=64
+    const alias=local&&bindings[l.id]?.startsWith('light.')?bindings[l.id]:null
+    return {entity,level:Math.round(output(i).v),frames:[],
+      ...(zoned?{zones:l.zones}:{}),...(mode==='white'?{white:true}:{}),...(alias?{alias}:{}),
+      ...(!local&&d.transition?{transition:true}:{}),...(!local&&cloudSources.includes(d.source)?{cloud:true}:{})}
+  })
+  const count=m?256:1
+  try{
+    for(let j=0;j<count;j++){
+      if(m)m.phase=shifted(phase+(m.reverse?-1:1)*j/count)
+      tracks.forEach(({l,i,zone,mode,d},k)=>{
+        const target=targets[k]
+        if(j&&(l.color||mode==='white'&&l.k))return
+        if(target.zones){
+          const map=lightMap(l,i)
+          target.frames.push(Array.from({length:l.zones},(_,z)=>rgb(map.color(z))))
+        }else{
+          const o=output(i,zone)
+          target.frames.push(mode==='white'?clamp(o.k,d?.minK??2700,d?.maxK??6500):rgb(o.c))
+        }
+      })
+    }
+  }finally{if(m)m.phase=phase}
+  return {period_ms:m?Math.round(8500/m.speed):8500,targets}
+}
+function previewOnly(){
+  modal('Preview only','<p>You can design and save without sending anything to your lights.</p><p>To control them, open LED Studio’s Configuration tab in Home Assistant, turn off preview_only, save, restart the app and reopen the editor.</p>')
 }
 async function playDesign(){
-  if(!workspace||busy||starting||lanScanning||running.active)return
-  if(workspace.preview)return modal('Preview only','<p>You can design and save without sending anything to your lights.</p><p>To control them, open LED Studio’s Configuration tab in Home Assistant, turn off preview_only, save, restart the app and reopen the editor.</p>')
-  const links=outputLinks()
-  if(!links)return
-  if(!links.length)return imports()
-  const {tracks,skipped}=playPlan(links)
-  const reasons=skipped.map(s=>'<p>'+esc(s)+'</p>').join('')
-  if(!tracks.length)return modal('Nothing to play','<p>None of these lights can play right now.</p>'+reasons)
-  if(tracks.length>8)return modal('Too many lights','<p>LED Studio can play up to 8 lights at once. Separate zones count as one light each. This room has '+tracks.length+'.</p><p>Turn some off in the Lights list to leave them out.</p>')
-  if(latestError.startsWith('Playback'))reportError('')
-  starting=true;skippedLights=skipped;renderPlayback()
+  if(!workspace||busy||starting||lanScanning)return
+  if(workspace.preview)return previewOnly()
+  const {links,tracks,skipped,problem}=playPlan()
+  if(problem)return links.length?modal('This cannot play yet','<p>'+esc(problem)+'</p>'):imports()
+  const id=designId(),name=(openItem()?.name||(editorMode==='room'?state.group:currentTitle())).trim().slice(0,52)
+  starting=true;renderPlayback()
   try{
-    if(await checkPlayback(sampleCycle(tracks,0)))toast(!running.active?'Playback ended. Check Details.':
-      'Playing on '+tracks.length+' light'+(tracks.length===1?'':'s')+(skipped.length?' · '+skipped.length+' skipped':''))
+    if(await checkPlayback({action:'start',id,name,kind:editorMode,plan:samplePlan(tracks)}))
+      toast((editorMode==='room'?'Playing on ':'On for ')+plural(tracks.length,'light')+(skipped.length?' · '+skipped.length+' left out':''))
   }finally{starting=false;renderPlayback()}
+}
+function playItem(id){
+  if(isPlaying(id))return stopPlayback(id)
+  if(workspace.preview)return previewOnly()
+  return checkPlayback({action:'start',id})
 }
