@@ -436,6 +436,7 @@ async function effects(){
     lanLights=[lan('H61E0','strip'),lan('H7075','side'),lan('H6167','tv'),lan('H707C','roof')]
     const identified=home('fixture_2','Test lights',{lanCandidates:['govee.strip','govee.other']})
     directory.push(identified)
+    strip.twins=identified.twins=['light.fixture','light.fixture_2']
     reconcileFixtures()
     go('Devices')
   `)
@@ -456,8 +457,7 @@ async function effects(){
   assert.equal(app.run("fixtureDescription(identified)"),'M1 strip · H61E0 · Govee LAN')
   assert.equal(app.run("lanLights.push(lan('H707C','other'));resolveControllers();identified.lanKey"),undefined)
   assert.equal(app.run("lanLights.pop();resolveControllers();scanEntry(lanLights[0],fixtureList()).review"),app.run("id"))
-  assert.equal(app.run("directory.push(home('fixture_3','Test lights'));siblingController(strip)"),undefined)
-  app.run("directory.pop();scanAction(0)")
+  app.run("scanAction(0)")
   assert.equal(app.run("routed(id)"),'light.fixture')
   app.get('pairLan').onclick()
   assert.equal(app.run("routed(id)"),'govee.strip')
@@ -471,6 +471,36 @@ async function effects(){
   assert.equal(app.run("state.lights.at(-1).kind"),'tv4')
   assert.equal(app.run("state.lights.at(-1).zones"),10)
   assert.equal(app.run("profiles[id].manualShape=true;profiles[id].zones=7;reconcileFixtures();profiles[id].zones"),7)
+  assert.equal(calls.length,sends)
+  // Several entries for one light. Only one is in the scan, with the right shape.
+  workspace={rev:0,data:{},preview:true}
+  app=editor()
+  await app.start()
+  app.run(`
+    const home=(entity,name,source,extra={})=>({entity:'light.'+entity,name,source,mode:'rgb',available:true,model:'',...extra})
+    const tv=home('tv','TV lights','Hubitat',{model:'Govee v2 Color Lights 4',twins:['light.tv_2','light.tv']})
+    const native=home('tv_2','TV lights','GoveeLife',{model:'H6199',lanKey:'govee.tv',twins:tv.twins})
+    directory=[tv,native,home('bulb','Downlight','Hue'),
+      home('bathroom','Bathroom','Hue',{members:['light.bulb']}),
+      home('spare','Spare','Hue',{hidden:true})]
+    lanLights=[]
+    reconcileFixtures()
+    const scanned=()=>scanInventory().entries.map(e=>e.device.entity).join()
+  `)
+  assert.equal(app.run("scanned()"),'light.tv,light.bulb')
+  assert.equal(app.run("scanInventory().manual.map(duplicateReason).join('|')"),
+    'Same light as TV lights · Hubitat|Group of Downlight|Hidden in Home Assistant')
+  assert.match(app.run("scanCard({device:tv},0)"),/data-kind="tv4"/)
+  app.run("updateLayout([{device:tv,checked:true}])")
+  assert.equal(app.run("state.lights[0].kind+state.lights[0].zones"),'tv416')
+  assert.equal(app.run("routed(state.lights[0].id)"),'light.tv')
+  // The entry in use wins, even over a direct route.
+  app.run("lanLights=[{entity:'govee.tv',name:'Govee H6199 · 5241',ip:'10.0.0.2',model:'H6199',mode:'rgb',available:true}];reconcileFixtures()")
+  assert.equal(app.run("routed(state.lights[0].id)"),'light.tv')
+  assert.equal(app.run("duplicateReason(native)"),'Same light as TV lights · Hubitat')
+  assert.equal(app.run("scanEntry(lanLights[0],fixtureList()).review===state.lights[0].id"),true)
+  app.run("bindings={};reconcileFixtures()")
+  assert.equal(app.run("duplicateReason(tv)"),'Same light as TV lights · Govee LAN')
   assert.equal(calls.length,sends)
   // An old manual assignment must never make two scanned wall lights
   // open the same saved profile, even if HA later supplies a different ID.

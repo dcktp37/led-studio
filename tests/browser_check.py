@@ -338,16 +338,25 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         ha.models.append(["light."+name, "", "" if i==1 else model, name, [["goveelife",serial]], ""])
     ha.states.extend([row('strip','rgb'),row('front','rgb')])
     ha.states[0]['attributes']['friendly_name'] = ha.states[-2]['attributes']['friendly_name'] = 'Test strip'
+    ha.models[0] += ['goveelife', '', [], '', False]
+    ha.models.append(['light.strip', 'Cloud driver', '', 'hub', [['hubitat','7']], '', 'hubitat', '', [], '', False])
     ha.models.append(['light.front', 'H7075', '', 'front', [['goveelife','123456780005']], ''])
     ha.states[-1]['attributes']['friendly_name'] = 'Front fixture'
     ha.states[1]['attributes']['friendly_name'] = 'Side fixture'
     with patch.object(s.govee, 'discover', return_value={}) as discover, patch.object(s.govee, 'transmit') as send:
         launch('scan', ha)
         page.reload()
-        page.wait_for_selector("#saved:has-text('6 manual')")
+        page.wait_for_selector("#saved:has-text('1 scanned · 5 manual')")
+        page.click("#haLights")
+        page.wait_for_selector(".scanRow")
+        page.click("#manualPicker")
+        assert "Same light as Test strip · Hubitat" in page.inner_text("#rows")
+        page.click("#modal .icon")
+        page.click(".scanRow .scanPick")
+        page.wait_for_function("!dirty && !saving")
         page.click("#haLights")
         page.click("#manualPicker")
-        for entity in ('strip','front','side'):
+        for entity in ('front','side'):
             page.locator('#rows label').filter(has=page.get_by_text('light.'+entity, exact=True)).locator('input').check()
         page.click('#addSelected')
         page.wait_for_function("!dirty && !saving")
@@ -435,7 +444,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
                                ('desk_rgb','matter','Color bulb')]:
         ha.states.append(row(name, "rgb", "off"))
         ha.models.append(['light.'+name, model, '', name, [[domain,'zigbee2mqtt_test']],
-                          '', domain, 'Example', False])
+                          '', domain, 'Example', [], '', False])
     with patch.object(s.govee,'discover',return_value={KEY:LIGHT}), patch.object(s.govee,'transmit') as send:
         launch('mixed', ha, preview=True)
         page.reload()

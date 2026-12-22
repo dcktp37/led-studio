@@ -25,16 +25,36 @@ function resolveControllers(){
 function exactModel(d){
   return modelCode(lookup(d?.lanKey))||modelCode(d)
 }
-// A duplicate HA entity may have no model. Only suggest geometry when
-// its name AND entity stem match a single identified sibling. Never use
-// this hint for routing, including when several lights share a model.
-function siblingController(d){
-  if(!d||d.mode!=='rgb'||/\bH\d[A-Z0-9]{3,5}\b/i.test((d.model||'').replaceAll('_',' '))||d.lanCandidates||d.lanKey||d.segmentOf||d.segments||localKey(d.entity)||!d.name)return
-  const stem=key=>key.replace(/_\d+$/,'')
-  const siblings=directory.filter(h=>h!==d&&h.mode==='rgb'&&h.name===d.name&&stem(h.entity)===stem(d.entity))
-  if(siblings.length!==1)return
-  const lan=lookup(siblings[0].lanKey)
-  if(lan&&modelCode(lan))return lan
+// The server links entries that several integrations made for one light.
+function twins(d){
+  return (d?.twins||[]).map(lookup).filter(Boolean)
+}
+// An entry can lack the model that its twin reports. Use the twin for the
+// shape, even while its controller is offline. Never use this for routing.
+function twinModel(d){
+  if(!d||d.mode!=='rgb'||/\bH\d[A-Z0-9]{3,5}\b/i.test((d.model||'').replaceAll('_',' '))||d.segments)return
+  const models=new Set(twins(d).filter(t=>t!==d).map(exactModel).filter(Boolean))
+  if(models.size===1)return [...models][0]
+}
+function twinController(d){
+  if(d?.lanKey||d?.lanCandidates)return
+  const found=twins(d).map(t=>lookup(t.lanKey)).filter(Boolean)
+  if(found.length===1)return found[0]
+}
+// A Govee entry can still report "on" long after a wall switch cuts the
+// power. Without a LAN reply, offer it by explicit choice only.
+function usable(d){
+  const missingLan=(d.lanKey||d.lanCandidates||modelCode(d)&&d.source!=='Bluetooth')&&!actualSegments(d)
+  return !!(d.available&&d.source&&!missingLan)
+}
+// Why the scan leaves out an entry that would control the same light twice.
+function duplicateReason(d){
+  if(d.hidden)return 'Hidden in Home Assistant'
+  if(d.members)return 'Group of '+d.members.map(key=>lookup(key)?.name||key).join(', ')
+  const linked=Object.values(bindings),all=twins(d)
+  const main=all.find(t=>linked.includes(t.entity))||all.find(knownRoute)||all.find(t=>usable(t)&&!t.hidden)
+  if(main&&main!==d)return 'Same light as '+main.name+' · '+(knownRoute(main)?'Govee LAN':main.source)
+  return ''
 }
 function inferredShape(d){
   if(!d)return
@@ -59,7 +79,7 @@ function fixtureDescription(d){
   if(id!=null&&profiles[id])return setupSummary(id)
   const model=exactModel(d)
   const path=knownRoute(d)?'Govee LAN':actualSegments(d)?actualSegments(d).length+' linked zones':d.source||'Home Assistant'
-  const hint=modelCode(siblingController(d))
+  const hint=twinModel(d)
   if(hint)return fixtureLibrary[hint].title+' (suggested) · '+path
   return model?fixtureLibrary[model].title+' · '+model+' · '+path:capability(d)+' · '+path
 }
@@ -122,7 +142,7 @@ function autoProfile(id,d){
   const item=lookup(p.lan)||d
   const sku=exactModel(item)||p.sku
   if(sku){p.sku=sku;delete p.suggestedSku}
-  const hint=!sku&&modelCode(siblingController(d))
+  const hint=!sku&&twinModel(d)
   const spec=fixtureLibrary[sku||hint]||inferredShape(d)
   const parts=local?null:actualSegments(d)
   // Existing custom paths and explicit output maps take precedence.

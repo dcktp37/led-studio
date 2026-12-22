@@ -1,3 +1,12 @@
+## 0.4.0-alpha.2
+
+- Show a light once in the scan when several integrations report it, such as Hubitat and Govee. Entries are matched by hardware address, or by name when a hub does not report one.
+- Leave out groups, such as a Hue room, when their lights are already listed.
+- Leave out lights that are hidden in Home Assistant. To remove an entry from the scan, turn off **Visible** in its Home Assistant settings.
+- All of these stay under **Choose manually**, with the reason.
+- Use the shape of a matching Govee entry even when that controller does not answer on the network. A TV strip added through Hubitat now gets its four sides.
+- Never offer the lights that older versions of LED Studio created.
+
 ## 0.4.0-alpha.1
 
 LED Studio now does two things, with a switch between them at the top of the editor.

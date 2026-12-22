@@ -98,7 +98,7 @@ function scanEntry(lan,devices){
   const aliases=ids.filter(id=>{
     const p=profiles[id]
     return p&&!p.lan&&!p.manualRoute&&!p.zoneLinks&&!p.manualOutput&&p.sampleZone==null&&
-      siblingController(lookup(bindings[id]))===lan
+      twinController(lookup(bindings[id]))===lan
   })
   return {device,review:aliases.length===1?aliases[0]:undefined}
 }
@@ -112,10 +112,7 @@ function scanInventory(){
   for(const device of devices){
     const saved=ids.get(device.entity)
     if(knownRoute(device)||saved!=null&&localKey(routed(saved)))continue
-    // Keep an unmatched Govee HA path available by explicit choice. It
-    // can still report "on" long after a wall switch cuts the power.
-    const missingLan=(device.lanKey||device.lanCandidates||modelCode(device)&&device.source!=='Bluetooth')&&!actualSegments(device)
-    if(device.available&&device.source&&!missingLan&&!siblingController(device)){
+    if(usable(device)&&!twinController(device)&&(saved!=null||!duplicateReason(device))){
       entries.push({device,saved})
     }else manual.push(device)
   }
@@ -181,7 +178,7 @@ function placementLabel(id){
   return state.lights.some(l=>l.id===id)?'Show in Studio':'Add to layout'
 }
 function scanCard({lan,device,saved,review},i){
-  const spec=fixtureLibrary[exactModel(lan||device)]||inferredShape(device)
+  const spec=fixtureLibrary[exactModel(lan||device)||!lan&&twinModel(device)]||inferredShape(device)
   const name=saved!=null?profileFor(saved).name:device===lan?spec?.title||'Govee light':device.name
   const parts=lan?null:actualSegments(device)
   const p=saved!=null?profileFor(saved):{kind:spec?.kind||'point',zones:parts?.length||spec?.zones||1}
