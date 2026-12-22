@@ -34,8 +34,7 @@ function switchMode(next){
 function restoreEffect(){
   try{
     const saved=JSON.parse(workspaceStore.getItem('effectDraftV1'))
-    const lights=saved.state.lights
-    if(lights.length>1||!lights.every(l=>data[l.id]))return
+    if(saved.state.lights.length>1)return
     drafts.effect=tidy(saved.state)
     if(saved.open)setMode('effect')
   }catch{}
@@ -264,7 +263,7 @@ function playPlan(){
     if(reason){skipped.push(label(l)+(zone==null?'':' · Zone '+(zone+1))+' · '+reason);continue}
     tracks.push({l,i,entity,zone,mode,d,local})
   }
-  return {links,tracks,skipped,problem:!links.length?(editorMode==='effect'&&state.lights[0]?label(state.lights[0])+' is a virtual light.':'None of these lights are linked to a real light.'):
+  return {links,tracks,skipped,problem:!links.length?'Add a light first.':
     !tracks.length?'Nothing to play. '+skipped.join('. ')+'.':
     tracks.length>MAX_LIGHTS?'LED Studio can play up to '+MAX_LIGHTS+' lights at once and this design has '+tracks.length+'. Separate zones count as one light each. Turn some off to leave them out.':''}
 }

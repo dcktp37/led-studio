@@ -6,8 +6,6 @@
 #linkIntro strong{font-size:22px;letter-spacing:-.5px}
 #introHint{font-size:14px;line-height:1.45;color:#c0bfcc;max-width:290px}
 #linkFirst{padding-inline:24px}
-#oldExamples{display:flex;align-items:center;justify-content:space-between;gap:10px}
-#oldExamples{margin-top:12px;padding:6px 14px;background:var(--soft);font-size:14px;border-radius:12px}
 .haLight span{min-width:0;overflow-wrap:anywhere}
 .haLight small{display:block;white-space:normal}
 #rows{overscroll-behavior:contain}
@@ -40,21 +38,17 @@
 #advanced summary{color:var(--vio);padding:14px 0;cursor:pointer;font-weight:600}
 #advanced[open]{padding-bottom:16px}
 #autoNote{font-size:15px;line-height:1.5}
-.deviceGrid .device small,.scanRow small,#outsideScan small{display:block;white-space:normal;line-height:1.4;overflow-wrap:anywhere}
+.deviceGrid .device small,.scanRow small{display:block;white-space:normal;line-height:1.4;overflow-wrap:anywhere}
 .scanHint{font-size:14px}
 .scanPick{display:grid;gap:3px;text-align:left;justify-content:stretch;grid-template-columns:minmax(0,1fr);flex:1}
 .scanPick:hover .mapView{outline:1px solid var(--vio)}
 .scanTitle{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.scanTitle strong,.savedRow strong{font-size:17px;overflow-wrap:anywhere}
+.scanTitle strong{font-size:17px;overflow-wrap:anywhere}
 .scanTitle .power{flex:none;background:#303038;color:#dfddea;border-radius:20px;padding:4px 9px;font-size:12px}
 .scanRow .mapView{height:88px;margin:6px 0}
 .scanActions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
 .scanActions button{min-height:44px}
 .scanActions .secondary{margin-left:auto;padding-inline:13px}
-#outsideScan{margin:16px 0 24px;border-block:1px solid var(--line)}
-#outsideScan summary{cursor:pointer;font-weight:550;padding:14px 0;color:var(--vio)}
-.savedRow{margin-top:12px;padding:12px 0;border-top:1px solid var(--line)}
-.savedRow .scanActions{margin-top:8px}
 #separateLan{margin-top:10px}
 
 .scanActions .lanTest{color:#d4d1e2}

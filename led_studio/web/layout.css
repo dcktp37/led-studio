@@ -10,15 +10,14 @@
 #inspector button,#tray button{white-space:nowrap;padding:0 11px;border-radius:10px;gap:7px;min-height:35px}
 #inspector button{background:#32313e;color:#e0d5ff}
 #tray{border-top:1px solid var(--line);gap:7px;padding-block:10px}
-#tray button{border:1px solid #383842;font-weight:500;color:#dfdfe7;font-size:14px;touch-action:none;user-select:none;cursor:grab}
-#tray button:last-child{color:var(--vio);cursor:pointer}#tray small{margin-right:6px;white-space:nowrap}
+#tray button{border:1px solid #383842;font-weight:500;color:var(--vio);font-size:14px}
 .grip{width:21px;flex:none;touch-action:none;cursor:grab;color:#868697;min-height:44px}.grip svg{width:16px}.member{gap:5px}.member.focusLight .grip{color:var(--vio)}.member.focusLight strong{color:var(--vio)}
 #ghost{position:fixed;z-index:99;pointer-events:none;transform:translate(-50%,-135%);font-size:14px;background:#d1bbff;color:#201732;box-shadow:0 5px 16px #0007;font-weight:600;padding:7px 15px;border-radius:12px}
 input[type=number]{width:100%;background:#272730;padding:11px;color:white;border:1px solid #444451;border-radius:10px;font:inherit}
 #viewport .mini{display:flex;align-items:center;gap:6px;flex:none}
 #inspector .mini .icon{padding:0;width:34px}.chooser{display:flex;gap:12px}.chooser>div{flex:1;min-width:0}
 #toast{z-index:18}.danger{background:#562e3c}
-@media(max-width:1060px){.member{gap:3px}.device{gap:8px}.grip{width:17px}.device .orb{width:36px;height:38px}#tray small{display:none}}
+@media(max-width:1060px){.member{gap:3px}.device{gap:8px}.grip{width:17px}.device .orb{width:36px;height:38px}}
 @media(max-width:650px){#stage{aspect-ratio:1.28;min-height:230px}.headtools{padding:4px 5px}.headtools button{padding:0 7px;font-size:13px;gap:5px}.headtools .icon{width:31px}#viewport{border-radius:16px}#inspector,#tray{padding:7px 8px;gap:6px}#inspector button,#tray button{font-size:13px;padding:0 8px;gap:5px}#inspector b{font-size:13px}#inspector{font-size:13px}#tray svg{width:16px}.expanded #stage{min-height:100px}.headtools .tools{gap:0}.headtools .zoomValue{padding:0 3px}#tray button{min-height:37px}.headtools .icon svg{width:17px}.member{gap:7px}.grip{width:22px}}
 .deviceGrid{margin:18px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:15px}
 .deviceGrid article{padding:14px 18px 16px;display:flex;flex-direction:column;gap:10px}

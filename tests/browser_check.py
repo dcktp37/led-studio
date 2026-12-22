@@ -37,7 +37,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.set_default_timeout(4000)
     page.on("pageerror", lambda e: (errors.append(str(e)),print("Page error", e.stack)))
     page.goto("http://127.0.0.1:%d/" % http.server_port)
-    page.wait_for_selector("#saved:has-text('0 scanned · 31 manual · 0 linked here')")
+    page.wait_for_selector("#saved:has-text('0 ready · 31 manual · 0 in layout')")
     assert page.is_visible("#linkFirst") and not page.is_visible("#stream")
     assert page.locator("#members .member").count()==0
     assert page.locator("#haLights").bounding_box()["height"] < 50
@@ -55,7 +55,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     assert page.locator("#deviceCards article").count()==0
     page.locator(".haLight").filter(has_text='light.wall').locator("input").check()
     page.click("#addSelected")
-    page.wait_for_selector("#saved:has-text('1 linked here')")
+    page.wait_for_selector("#saved:has-text('1 in layout')")
     page.click("#stream:has-text('Preview only')")
     page.wait_for_selector("#modal:has-text('preview_only')")
     page.click("#modal .icon")
@@ -109,7 +109,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.wait_for_selector("#inspector:has-text('Separate outputs')")
     page.evaluate("flushWorkspace()")
     page.reload()
-    page.wait_for_selector("#saved:has-text('1 linked here')")
+    page.wait_for_selector("#saved:has-text('1 in layout')")
     page.click("#members .grip")
     page.wait_for_selector("#inspector:has-text('Separate outputs')")
     assert page.evaluate("Math.abs(state.lights[0].path[0][1]-state.lights[0].path[1][1])<.001")
@@ -160,7 +160,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.set_default_timeout(5000)
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto("http://127.0.0.1:%d/" % http.server_port)
-    page.wait_for_selector("#saved:has-text('0 linked here')")
+    page.wait_for_selector("#saved:has-text('0 in layout')")
     page.click("#modeSwitch button:text('Light effect')")
     assert page.get_attribute("#modeSwitch button.active","aria-pressed")=="true"
     page.wait_for_selector("#introTitle:has-text('Choose a light')")
@@ -222,7 +222,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.wait_for_selector("#playStatus",state="hidden")
     assert saved()==[]
     page.close()
-    # Upgrade an auto-saved sample room. No manual clearing should be needed.
+    # Upgrade an auto-saved sample room. Its virtual lights are gone.
     launch('upgrade', ha)
     draft=Path(__file__).with_name("legacy-draft.json").read_text()
     http.studio.workspace({"rev":0,"data":{"ledDraft2":json.dumps(json.loads(draft),separators=(",",":"))}})
@@ -287,7 +287,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     before = len(ha.calls)
     with patch.object(s.govee, 'discover', return_value={KEY: LIGHT}), patch.object(s.govee, 'transmit') as send:
         page.reload()
-        page.wait_for_selector("#saved:has-text('1 scanned · 30 manual')")
+        page.wait_for_selector("#saved:has-text('1 ready · 30 manual')")
         page.click("nav button:text('Devices')")
         page.wait_for_selector("#deviceCards:has-text('Govee LAN')")
         page.click("#manualPicker")
@@ -346,46 +346,47 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     with patch.object(s.govee, 'discover', return_value={}) as discover, patch.object(s.govee, 'transmit') as send:
         launch('scan', ha)
         page.reload()
-        page.wait_for_selector("#saved:has-text('0 scanned · 6 manual')")
+        page.wait_for_selector("#saved:has-text('0 ready · 6 manual')")
         page.click("#haLights")
-        page.wait_for_selector("#silentLights:has-text('Front fixture')")
+        page.wait_for_selector(".discoveryBar:has-text('0 ready')")
+        assert page.locator("#other article").count()==0
         page.click("#manualPicker")
+        assert "No LAN reply" in page.locator("#rows label").filter(has_text="Front fixture").inner_text()
         assert "Same light as Test strip · GoveeLife" in page.inner_text("#rows")
-        for entity in ('strip','front','side'):
-            page.locator('#rows label').filter(has=page.get_by_text('light.'+entity, exact=True)).locator('input').check()
+        page.locator('#rows label').filter(has=page.get_by_text('light.strip', exact=True)).locator('input').check()
+        # Neither wall light answers, but both can still be placed by hand.
+        for name in ('Front fixture','Side fixture'):
+            page.locator('#rows label').filter(has_text=name).locator('input').check()
         page.click('#addSelected')
+        page.wait_for_function("state.lights.length===3")
         page.wait_for_function("!dirty && !saving")
         discover.return_value=scanned
         page.click("#haLights")
-        page.wait_for_selector(".discoveryBar:has-text('4 found')")
+        page.wait_for_selector(".discoveryBar:has-text('4 ready · 4 Govee LAN')")
         page.wait_for_function("!dirty && !saving")
         page.click("nav button:text('Studio')")
         assert "light.strip" in page.evaluate("outputLinks().links.map(t=>t.entity)")
         page.click("nav button:text('Devices')")
         page.click("#scanLan")
-        page.wait_for_selector(".discoveryBar:has-text('4 found')")
-        assert page.locator("#deviceCards article").count() == 4
-        assert page.locator(".scanRow:visible").count() == 4
+        page.wait_for_selector(".discoveryBar:has-text('4 ready · 4 Govee LAN')")
+        assert page.locator("#other article:visible").count() == 4
         assert page.locator("#deviceCards .mapView").count()==4
-        assert "Front fixture" not in page.inner_text("#deviceCards")
         assert "Side fixture" in page.inner_text("#deviceCards")
-        assert "Front fixture" in page.text_content("#outsideScan")
-        assert not page.locator("#outsideScan").evaluate("el=>el.open")
+        assert "Front fixture" not in page.inner_text("#other")
         assert page.locator(".scanRow .power").all_text_contents()==["On at scan","Off at scan","Power unknown","Power unknown"]
         assert page.locator(".scanRow .mapView").evaluate_all("els=>els.map(e=>e.dataset.kind)")==["strip","wall","tv4","strip"]
         # A second H7075 joins and leaves while HA keeps reporting it on.
         front=s.govee.parse_reply(s.govee.packet("scan",sku="H7075",ip="10.0.0.5",device="123456780005"),"10.0.0.5")[1]
         scanned[front["entity"]]=front
         page.click("#scanLan")
-        page.wait_for_selector(".discoveryBar:has-text('5 found')")
+        page.wait_for_selector(".discoveryBar:has-text('5 Govee LAN')")
         assert page.locator("#deviceCards article").count()==5
         assert "10.0.0.5" in page.locator(".scanRow").filter(has_text="Front fixture").inner_text()
         assert "10.0.0.2" in page.locator(".scanRow").filter(has_text="Side fixture").inner_text()
         del scanned[front["entity"]]
         page.click("#scanLan")
-        page.wait_for_selector(".discoveryBar:has-text('4 found')")
-        assert "Front fixture" not in page.inner_text("#deviceCards")
-        assert "Front fixture" in page.text_content("#outsideScan")
+        page.wait_for_selector(".discoveryBar:has-text('4 ready · 4 Govee LAN')")
+        assert "Front fixture" not in page.inner_text("#other")
         assert page.evaluate("state.lights.length")==3
         for width in (320,390):
             page.set_viewport_size({"width":width, "height":844})
@@ -406,7 +407,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.wait_for_function("page==='Studio' && routed(selected)===lanLights[0].entity")
         page.wait_for_function("!dirty && !saving")
         page.reload()
-        page.wait_for_selector("#saved:has-text('3 linked here')")
+        page.wait_for_selector("#saved:has-text('3 in layout')")
         page.click("nav button:text('Devices')")
         assert 'M1 strip · H61E0 · Govee LAN' in strip_card.inner_text()
         assert page.locator("#deviceCards article").count() == 4
@@ -415,7 +416,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         assert page.evaluate("state.lights.length")==3
         page.click("nav button:text('Devices')")
         page.locator(".scanRow").filter(has_text="H6167").locator(".mapView").click()
-        page.wait_for_selector("#saved:has-text('4 linked here')")
+        page.wait_for_selector("#saved:has-text('4 in layout')")
         assert page.evaluate("state.lights.at(-1).kind==='tv4'")
         assert not ha.calls
         send.assert_not_called()
@@ -443,9 +444,9 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     with patch.object(s.govee,'discover',return_value={KEY:LIGHT}), patch.object(s.govee,'transmit') as send:
         launch('mixed', ha, preview=True)
         page.reload()
-        page.wait_for_selector("#saved:has-text('6 scanned · 2 manual')")
+        page.wait_for_selector("#saved:has-text('6 ready · 2 manual')")
         page.click("#haLights")
-        page.wait_for_selector(".discoveryBar:has-text('6 found')")
+        page.wait_for_selector(".discoveryBar:has-text('6 ready')")
         cards = page.locator("#deviceCards .scanRow")
         assert cards.count()==6
         for label in ('Govee LAN','Zigbee2MQTT','ZHA','Z-Wave JS','Bluetooth','Matter'):
@@ -464,7 +465,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.click('#addSelected')
         page.wait_for_function("state.lights.length===2 && !dirty && !saving")
         page.reload()
-        page.wait_for_selector("#saved:has-text('2 linked here')")
+        page.wait_for_selector("#saved:has-text('2 in layout')")
         assert page.evaluate("state.lights[0].kind==='strip' && state.lights[0].zones===1")
         assert not ha.calls
         send.assert_not_called()

@@ -1,3 +1,11 @@
+## 0.4.0-alpha.3
+
+- List only lights that are ready to use after a scan. Unavailable lights, Govee lights without a LAN reply, Hue rooms and Hubitat entries are under **Choose manually** with the reason.
+- Remove virtual lights and the sample room. Older ones are dropped from saved rooms and effects. Real lights stay in place.
+- Replace the light tray in Studio with one **Your lights** button for lights that you added before.
+- Scan again when you open **Devices** more than 30 seconds after the last scan.
+- Treat Hubitat and Matter entries for a Govee light as copies when GoveeLife already lists that model, even if the names differ.
+
 ## 0.4.0-alpha.2
 
 - Show a light once in the scan when several integrations report it, such as Hubitat and Govee. Entries are matched by hardware address, or by name when a hub does not report one.
