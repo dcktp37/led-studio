@@ -1,5 +1,5 @@
 name: LED Studio
-version: "0.4.0-alpha.2"
+version: "0.4.0-alpha.3"
 slug: led_studio
 description: Play one animation across all of your lights, or save an effect to a light.
 url: https://github.com/dcktp37/led-studio

@@ -41,11 +41,21 @@ function twinController(d){
   const found=twins(d).map(t=>lookup(t.lanKey)).filter(Boolean)
   if(found.length===1)return found[0]
 }
-// A Govee entry can still report "on" long after a wall switch cuts the
-// power. Without a LAN reply, offer it by explicit choice only.
-function usable(d){
-  const missingLan=(d.lanKey||d.lanCandidates||modelCode(d)&&d.source!=='Bluetooth')&&!actualSegments(d)
-  return !!(d.available&&d.source&&!missingLan)
+// A Govee light that did not answer the scan. Home Assistant can still control
+// it, but can also report "on" long after a wall switch cuts the power.
+function silent(d){
+  return !!(d.lanKey||d.lanCandidates)&&!knownRoute(d)&&!actualSegments(d)
+}
+// Show a known light even while it is offline, so that it is not just missing.
+function listed(d){
+  return !!(d.source&&(d.available||d.lanKey||modelCode(d)))
+}
+// A GoveeLife account lists every Govee light. The same model from Hubitat or
+// Matter is one of those lights again, even under another name.
+function goveeCopy(d){
+  const own=directory.filter(t=>t.source==='GoveeLife'&&!t.hidden)
+  if(d.source==='Hubitat'&&/\bgovee\b/i.test(d.model||''))return own.length>0
+  return ['Hubitat','Matter'].includes(d.source)&&!!modelCode(d)&&own.some(t=>modelCode(t)===modelCode(d))
 }
 // A hub keeps reporting the last state of a light that it no longer controls,
 // so its copy can look fine and do nothing. Prefer the integration that talks
@@ -59,8 +69,9 @@ function duplicateReason(d){
   if(d.hidden)return 'Hidden in Home Assistant'
   if(d.members)return 'Group of '+d.members.map(key=>lookup(key)?.name||key).join(', ')
   const linked=Object.values(bindings),all=twins(d),direct=directEntries(all)
-  const main=all.find(t=>linked.includes(t.entity))||all.find(knownRoute)||direct.find(usable)||direct[0]
+  const main=all.find(t=>linked.includes(t.entity))||all.find(knownRoute)||direct.find(t=>t.available)||direct[0]
   if(main&&main!==d)return 'Same light as '+main.name+' · '+(knownRoute(main)?'Govee LAN':main.source)
+  if(!linked.includes(d.entity)&&goveeCopy(d))return 'Govee light already listed by GoveeLife'
   return ''
 }
 function inferredShape(d){

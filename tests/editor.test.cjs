@@ -487,13 +487,21 @@ async function effects(){
     reconcileFixtures()
     const scanned=()=>scanInventory().entries.map(e=>e.device.entity).join()
   `)
-  // The hub copy can be dead. Name the silent light instead of offering it.
-  assert.equal(app.run("scanned()"),'light.bulb')
+  // The hub copy can be dead. Offer the direct entry with its library shape,
+  // even when it does not answer or is offline.
+  assert.equal(app.run("scanned()"),'light.tv_2,light.bulb')
   assert.equal(app.run("scanInventory().manual.map(duplicateReason).join('|')"),
-    'Same light as TV lights · GoveeLife||Group of Downlight|Hidden in Home Assistant')
-  assert.match(app.run("silentLights(scanInventory().manual)"),/<b>TV lights<\/b>/)
+    'Same light as TV lights · GoveeLife|Group of Downlight|Hidden in Home Assistant')
+  assert.match(app.run("scanCard({device:native},0)"),/No LAN reply.*data-kind="tv4".*16 zones/)
   app.run("native.available=false")
-  assert.equal(app.run("scanned()+silentLights(scanInventory().manual)"),'light.bulb')
+  assert.equal(app.run("scanned()"),'light.tv_2,light.bulb')
+  assert.match(app.run("scanCard({device:native},0)"),/Offline.*data-kind="tv4"/)
+  // The same Govee light from a hub or Matter can have another name.
+  app.run(`directory.push(home('porch','Porch','Hubitat',{model:'Govee v2 Color Lights 3 Driver'}),
+    home('side','Side','Matter',{model:'H6199'}),home('path','Path','Matter',{model:'H7075'}))`)
+  assert.equal(app.run("scanned()"),'light.tv_2,light.path,light.bulb')
+  assert.equal(app.run("duplicateReason(lookup('light.porch'))+duplicateReason(lookup('light.path'))"),'Govee light already listed by GoveeLife')
+  app.run("directory.length-=3")
   app.run("native.available=native.hidden=true")
   assert.equal(app.run("scanned()"),'light.tv,light.bulb')
   app.run("native.hidden=false")

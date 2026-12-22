@@ -107,16 +107,16 @@ function scanEntry(lan,devices){
 function scanInventory(){
   const devices=fixtureList()
   const entries=lanLights.map(lan=>({lan,...scanEntry(lan,devices)}))
-  const manual=[]
+  const known=[],others=[],manual=[]
   const ids=new Map(Object.entries(bindings).map(([id,key])=>[key,+id]))
   for(const device of devices){
-    const saved=ids.get(device.entity)
-    if(knownRoute(device)||saved!=null&&localKey(routed(saved)))continue
-    if(usable(device)&&!twinController(device)&&(saved!=null||!duplicateReason(device))){
-      entries.push({device,saved})
+    const saved=ids.get(device.entity),dest=saved!=null&&routed(saved)
+    if(knownRoute(device)||localKey(dest)&&lookup(dest))continue
+    if(listed(device)&&!twinController(device)&&(saved!=null||!duplicateReason(device))){
+      (modelCode(device)?known:others).push({device,saved})
     }else manual.push(device)
   }
-  return {entries,manual}
+  return {entries:[...entries,...known,...others],manual}
 }
 function homeScanAction(index){
   if(lanScanning)return
@@ -182,8 +182,12 @@ function scanCard({lan,device,saved,review},i){
   const name=saved!=null?profileFor(saved).name:device===lan?spec?.title||'Govee light':device.name
   const parts=lan?null:actualSegments(device)
   const p=saved!=null?profileFor(saved):{kind:spec?.kind||'point',zones:parts?.length||spec?.zones||1}
+  const waiting=!lan&&saved!=null&&localKey(routed(saved))
   const power=lan?(lan.on==null?'Power unknown':lan.on?'On at scan':'Off at scan'):
-    (device.on?'HA reports on':'HA reports off')
+    waiting?'No LAN reply':!device.available?'Offline':silent(device)?'No LAN reply':(device.on?'HA reports on':'HA reports off')
+  const note=lan?'':waiting?'Saved to its LAN controller, which did not answer. Check the power and LAN Control in Govee Home, then refresh.':
+    !device.available?'Home Assistant cannot reach this light. Check its power.':
+    silent(device)?'For now it shows one color and changes slowly, through Home Assistant. Turn on LAN Control in Govee Home for smooth animation.':''
   const path=lan?(saved!=null&&routed(saved)!==lan.entity?'Saved via Home Assistant':'Govee LAN'):device.source||"Home Assistant"
   const info=(lan?[spec?.title,lan.model,path]:[path,device.manufacturer,capability(device)]).filter(Boolean).join(' · ')
   const address=lan?lan.ip+' · '+lan.name.split(' · ').pop():device.entity
@@ -193,19 +197,13 @@ function scanCard({lan,device,saved,review},i){
   return '<article class="card scanRow">'+
     '<button class="scanPick" aria-label="'+esc(action+' · '+name)+'" onclick="'+select+'">'+
       '<span class="scanTitle"><strong>'+esc(name)+'</strong><small class="power">'+power+'</small></span>'+
-      '<small>'+esc(info)+'</small><small>'+esc(address)+'</small>'+
+      '<small>'+esc(info)+'</small><small>'+esc(address)+'</small>'+(note?'<small class="scanNote">'+note+'</small>':'')+
       '<span class="mapView" data-kind="'+esc(p.kind)+'">'+diagram(p,{icon:'Lights'})+'</span>'+
       '<small>Shape preview · '+esc(map)+(review!=null?' · Possible duplicate':'')+'</small></button>'+
     '<div class="scanActions">'+
       (!lan||workspace.preview?'':'<button class="bare lanTest" data-index="'+i+'" onclick="testLan('+i+')" '+(lanPlaying(lan)||busy||starting?'disabled':'')+'>Test</button>')+
       (saved!=null?'<button class="bare" onclick="deviceInfo('+saved+')">Configure</button>':'')+
       '<button class="secondary" onclick="'+select+'">'+action+'</button></div></article>'
-}
-// Without this note, a light that is set up but silent is just missing.
-function silentLights(manual){
-  const linked=Object.values(bindings)
-  const names=manual.filter(d=>d.available&&(d.lanKey||d.lanCandidates)&&!usable(d)&&!linked.includes(d.entity)&&!duplicateReason(d)).map(d=>d.name)
-  return names.length?'<p id="silentLights">No answer on the network: <b>'+esc(names.join(', '))+'</b>. Check the power, turn on <b>LAN Control</b> in Govee Home and refresh.</p>':''
 }
 function discoveryPanel(entries,manual){
   const count=manual.filter(visibleLight).length
@@ -214,7 +212,7 @@ function discoveryPanel(entries,manual){
     '<button id="scanLan" class="secondary" onclick="scan(true)" '+(lanScanning?'disabled':'')+'>Refresh</button></div>'+
     (lanScanning?'':(lanMessage?'<p role="status">'+esc(lanMessage)+'</p>':'')+
       '<p class="scanHint">Tap a light to place it. Home Assistant reports paired devices through your integrations. Their status can lag behind.</p>'+
-      silentLights(manual)+filterControl('managerWhite')+
+      filterControl('managerWhite')+
       '<button class="secondary full" id="manualPicker" onclick="manualPicker()">Choose manually · '+count+'</button>'+
       (entries.length>4?'<input id="scanSearch" type="search" aria-label="Search scan" placeholder="Search lights, models or networks">':'')+
       (entries.length?'<div class="deviceGrid" id="deviceCards">'+entries.map(scanCard).join('')+'</div><p id="noScanMatches" hidden>No matching lights in this scan.</p>':

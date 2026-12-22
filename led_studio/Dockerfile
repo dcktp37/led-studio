@@ -1,5 +1,5 @@
 FROM python:3.13-alpine
-LABEL io.hass.type="addon" io.hass.name="LED Studio" io.hass.version="0.4.0-alpha.2" io.hass.arch="amd64|aarch64"
+LABEL io.hass.type="addon" io.hass.name="LED Studio" io.hass.version="0.4.0-alpha.3" io.hass.arch="amd64|aarch64"
 WORKDIR /app
 COPY *.py ./
 COPY web/ ./web/

@@ -1,3 +1,10 @@
+## 0.4.0-alpha.3
+
+- Show every light with a known model, using its library shape, even when it does not answer on the network. Before, lights such as an H6199 TV backlight were left out of the scan.
+- Mark these lights **No LAN reply** or **Offline** and say what to check. You can add them to a room or effect right away.
+- Keep saved Govee lights in the main list with their picture when they miss a scan.
+- Treat Hubitat and Matter entries for a Govee light as copies when GoveeLife already lists that model, even if the names differ. They stay under **Choose manually**.
+
 ## 0.4.0-alpha.2
 
 - Show a light once in the scan when several integrations report it, such as Hubitat and Govee. Entries are matched by hardware address, or by name when a hub does not report one.
