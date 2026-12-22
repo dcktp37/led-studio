@@ -487,9 +487,16 @@ async function effects(){
     reconcileFixtures()
     const scanned=()=>scanInventory().entries.map(e=>e.device.entity).join()
   `)
-  assert.equal(app.run("scanned()"),'light.tv,light.bulb')
+  // The hub copy can be dead. Name the silent light instead of offering it.
+  assert.equal(app.run("scanned()"),'light.bulb')
   assert.equal(app.run("scanInventory().manual.map(duplicateReason).join('|')"),
-    'Same light as TV lights · Hubitat|Group of Downlight|Hidden in Home Assistant')
+    'Same light as TV lights · GoveeLife||Group of Downlight|Hidden in Home Assistant')
+  assert.match(app.run("silentLights(scanInventory().manual)"),/<b>TV lights<\/b>/)
+  app.run("native.available=false")
+  assert.equal(app.run("scanned()+silentLights(scanInventory().manual)"),'light.bulb')
+  app.run("native.available=native.hidden=true")
+  assert.equal(app.run("scanned()"),'light.tv,light.bulb')
+  app.run("native.hidden=false")
   assert.match(app.run("scanCard({device:tv},0)"),/data-kind="tv4"/)
   app.run("updateLayout([{device:tv,checked:true}])")
   assert.equal(app.run("state.lights[0].kind+state.lights[0].zones"),'tv416')

@@ -117,7 +117,7 @@ def registry_source(domain, identifiers, connections):
 
 MAC = re.compile(r"(?!(?:00[:-])+00$|(?:ff[:-])+ff$)[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}(?:(?:[:-][0-9a-f]{2}){2})?", re.I)
 # Used when two entries for one light work equally well. Matter is local.
-# Hubitat passes on lights that Home Assistant often also reaches directly.
+# Hubitat only passes lights on. See directEntries in web/fixtures.js.
 SOURCE_RANK = {"Matter": 0, "Hubitat": 2}
 
 

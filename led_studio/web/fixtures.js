@@ -47,12 +47,19 @@ function usable(d){
   const missingLan=(d.lanKey||d.lanCandidates||modelCode(d)&&d.source!=='Bluetooth')&&!actualSegments(d)
   return !!(d.available&&d.source&&!missingLan)
 }
+// A hub keeps reporting the last state of a light that it no longer controls,
+// so its copy can look fine and do nothing. Prefer the integration that talks
+// to the light, even while that one reports it as unavailable.
+function directEntries(all){
+  const shown=all.filter(t=>!t.hidden),direct=shown.filter(t=>t.source!=='Hubitat')
+  return direct.length?direct:shown
+}
 // Why the scan leaves out an entry that would control the same light twice.
 function duplicateReason(d){
   if(d.hidden)return 'Hidden in Home Assistant'
   if(d.members)return 'Group of '+d.members.map(key=>lookup(key)?.name||key).join(', ')
-  const linked=Object.values(bindings),all=twins(d)
-  const main=all.find(t=>linked.includes(t.entity))||all.find(knownRoute)||all.find(t=>usable(t)&&!t.hidden)
+  const linked=Object.values(bindings),all=twins(d),direct=directEntries(all)
+  const main=all.find(t=>linked.includes(t.entity))||all.find(knownRoute)||direct.find(usable)||direct[0]
   if(main&&main!==d)return 'Same light as '+main.name+' · '+(knownRoute(main)?'Govee LAN':main.source)
   return ''
 }

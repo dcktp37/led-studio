@@ -346,17 +346,12 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     with patch.object(s.govee, 'discover', return_value={}) as discover, patch.object(s.govee, 'transmit') as send:
         launch('scan', ha)
         page.reload()
-        page.wait_for_selector("#saved:has-text('1 scanned · 5 manual')")
+        page.wait_for_selector("#saved:has-text('0 scanned · 6 manual')")
         page.click("#haLights")
-        page.wait_for_selector(".scanRow")
+        page.wait_for_selector("#silentLights:has-text('Front fixture')")
         page.click("#manualPicker")
-        assert "Same light as Test strip · Hubitat" in page.inner_text("#rows")
-        page.click("#modal .icon")
-        page.click(".scanRow .scanPick")
-        page.wait_for_function("!dirty && !saving")
-        page.click("#haLights")
-        page.click("#manualPicker")
-        for entity in ('front','side'):
+        assert "Same light as Test strip · GoveeLife" in page.inner_text("#rows")
+        for entity in ('strip','front','side'):
             page.locator('#rows label').filter(has=page.get_by_text('light.'+entity, exact=True)).locator('input').check()
         page.click('#addSelected')
         page.wait_for_function("!dirty && !saving")
