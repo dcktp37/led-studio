@@ -57,10 +57,17 @@ def parse_reply(raw, source):
         if not isinstance(data, dict):
             return None
         if msg["cmd"] == "devStatus":
-            color = data.get("color")
-            if isinstance(color, dict) and all(type(color.get(k)) is int for k in "rgb"):
-                power = data.get("onOff")
-                return "status", bool(power) if power in (0, 1) else None
+            status, color = {}, data.get("color")
+            if data.get("onOff") in (0, 1):
+                status["on"] = bool(data["onOff"])
+            if type(data.get("brightness")) is int and 1 <= data["brightness"] <= 100:
+                status["brightness"] = data["brightness"]
+            if isinstance(color, dict) and all(type(color.get(k)) is int and 0 <= color[k] <= 255
+                                               for k in "rgb"):
+                status["color"] = [color[k] for k in "rgb"]
+            if type(data.get("colorTemInKelvin")) is int and 1000 <= data["colorTemInKelvin"] <= 20000:
+                status["kelvin"] = data["colorTemInKelvin"]
+            return "status", status
         if msg["cmd"] != "scan" or data["ip"] != source:
             return None
         serial = data["device"].replace(":", "").replace("-", "").upper()
@@ -70,7 +77,7 @@ def parse_reply(raw, source):
             return None
         return "scan", dict(entity=key, ip=source, model=sku, mode="rgb",
                             name=f"Govee {sku} · {serial[-4:]}", color_modes=["rgb"],
-                            transition=False, effects=[], available=True, on=None)
+                            transition=False, effects=[], available=True, on=None, status=None)
     except (TypeError, AttributeError, ValueError, KeyError, RecursionError):
         return None
 
@@ -104,8 +111,9 @@ def discover():
                     sock.sendto(packet("devStatus"), (source, 4003))
         devices = {}
         for source, item in found.items():
-            if source in statuses or item["model"] in COLOR_MODELS:
-                item["on"] = statuses.get(source)
+            status = statuses.get(source, {})
+            if "color" in status or item["model"] in COLOR_MODELS:
+                item.update(on=status.get("on"), status=status)
                 devices[item["entity"]] = item
         return devices
 
@@ -130,23 +138,27 @@ def transmit(ip, data):
 
 
 class Output:
-    """One session per target. Avoid resending power and brightness each frame."""
+    """One session per light. Power and brightness are not sent with every frame."""
     def __init__(self, item):
         self.ip = item["ip"]
-        self.initialized = False
         self.armed = False
+        self.reset()
+
+    def reset(self):
+        self.level = None
+        self.repeats = 0
         self.refresh = 0
 
     def send(self, params):
-        if not params.get("brightness_pct"):
-            transmit(self.ip, packet("turn", value=0))
-            return
-        if not self.initialized:
+        level = params["brightness_pct"]
+        if level != self.level:
+            self.level, self.repeats = level, 2  # UDP can lose a packet.
+        if self.repeats:
             transmit(self.ip, packet("turn", value=1))
             time.sleep(.05)
-            transmit(self.ip, packet("brightness", value=params["brightness_pct"]))
+            transmit(self.ip, packet("brightness", value=level))
             time.sleep(.035)
-            self.initialized = True
+            self.repeats -= 1
         if "bands" in params:
             if time.monotonic() >= self.refresh:
                 transmit(self.ip, dream(0xb1, b"\x01"))
@@ -155,10 +167,32 @@ class Output:
                 time.sleep(.05)
             transmit(self.ip, bands(params["bands"]))
         else:
-            r, g, b = params["rgb_color"]
-            transmit(self.ip, packet("colorwc", color=dict(r=r, g=g, b=b), colorTemInKelvin=0))
+            self.close()
+            self.color(params["rgb_color"])
+
+    def color(self, rgb, kelvin=0):
+        transmit(self.ip, packet("colorwc", color=dict(zip("rgb", rgb)), colorTemInKelvin=kelvin))
+
+    def restore(self, status):
+        """Return to a status from discovery. It may be partial or empty."""
+        self.close()
+        self.reset()
+        for _ in range(2):
+            time.sleep(.1)
+            if status.get("on") is False:
+                transmit(self.ip, packet("turn", value=0))
+                continue
+            if status.get("brightness"):
+                transmit(self.ip, packet("brightness", value=status["brightness"]))
+                time.sleep(.035)
+            # A light reports black while it runs a scene from the Govee app.
+            color, kelvin = status.get("color", [0, 0, 0]), status.get("kelvin", 0)
+            if kelvin or any(color):
+                self.color(color, kelvin)
 
     def close(self):
         if self.armed:
             transmit(self.ip, dream(0xb1, b"\x00"))
             self.armed = False
+            self.refresh = 0
+            time.sleep(.05)

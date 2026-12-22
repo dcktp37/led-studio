@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
-      - name: Load dashboard light in Home Assistant Core
+      - name: Load the integration in Home Assistant Core
         run: |
           docker run --rm --network none -v "$PWD:/work:ro" -w /work --entrypoint python \
             ghcr.io/home-assistant/home-assistant:stable tests/core_smoke.py

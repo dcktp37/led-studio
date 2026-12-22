@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>LED Studio · Scene designer</title>
+<title>LED Studio</title>
 <style>
 *{box-sizing:border-box} :root{color-scheme:dark;--bg:#101014;--layer:#1a1a20;--line:#303037;--mute:#a5a5b3;--vio:#c3abff;--soft:#292930}
 body{margin:0;background:var(--bg);color:#f5f4fa;font:16px/1.4 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.2px}
@@ -43,15 +43,16 @@ input[type=color]{padding:0;border:none;width:100%;height:66px;border-radius:13p
 @media(max-width:380px){.tools .primary svg{display:none}.title #room{font-size:21px}.title .tools .icon{width:31px}.brightness{gap:7px}.palette .icon{width:33px}}
 </style><link rel="stylesheet" href="./layout.css"><link rel="stylesheet" href="./effects.css"><link rel="stylesheet" href="./ha.css"></head>
 <body><header><div><div class="brand"><div class="logo"><i></i><i></i><i></i><i></i><i></i></div>LED Studio</div><nav id="nav"></nav><button class="tag" id="info"></button></div></header>
-<main><section id="haRow"><button id="haLights" class="secondary" disabled onclick="imports()">Find lights</button><button class="secondary" id="haLog" onclick="diagnostics()">Logs</button><span id="saved" role="status">Connecting…</span><button id="stream" class="primary" hidden onclick="playbackDialog()">Play on lights</button><button id="applyNow" hidden class="secondary" onclick="confirmFrame()">Apply frame</button></section><section id="playStatus" hidden><button id="playing" onclick="showPlayback()"></button><button class="danger" id="stopStream" onclick="stopPlayback()">Stop playback</button></section><button class="bare" id="lastRun" hidden onclick="showPlayback()"></button><div id="errorBox" hidden></div><section id="studio">
+<main><section id="haRow"><button id="haLights" class="secondary" disabled onclick="imports()">Find lights</button><button class="secondary" id="haLog" onclick="diagnostics()">Logs</button><span id="saved" role="status">Connecting…</span><button id="stream" class="primary" hidden onclick="playDesign()">Play room</button></section><section id="playStatus" hidden></section><div id="errorBox" hidden></div><section id="studio">
 <div id="oldExamples" hidden><span>Sample lights are virtual.</span><button class="bare" onclick="removeExamples()">Remove samples</button></div>
+<div id="modeBar"><div id="modeSwitch" role="group" aria-label="What to design"></div><p id="modeHint"></p></div>
 <div class="line title"><h1 id="room"></h1><div class="tools" id="toolbar"></div></div>
 <div class="grid"><section>
 <section id="viewport">
 <div class="line headtools"><div class="tools"><button id="background" onclick="backgroundMenu()"></button><button onclick="blank()" id="clear">Blank</button></div><div class="tools" id="viewtools"></div></div>
 <div id="stage"><div id="board"><canvas id="plan" aria-label="Lighting layout. Drag lights or strip handles to move them."></canvas></div>
 <div id="linkIntro" hidden>
-  <strong>Choose your lights</strong>
+  <strong id="introTitle">Choose your lights</strong>
   <span id="introHint">Checking Home Assistant…</span>
   <button id="linkFirst" class="primary" onclick="imports()">Add lights</button>
 </div></div>
@@ -61,10 +62,10 @@ input[type=color]{padding:0;border:none;width:100%;height:66px;border-radius:13p
 <section class="presets"><div class="line"><h2>Quick palettes</h2><div id="modes"></div></div>
 <div id="tiles" class="tiles"></div><div id="ledShelf" hidden></div>
 <div class="line shelfFoot"><button class="bare" id="all">View all</button><button class="bare" id="customMotion">Animate my palette</button></div></section>
-<div class="card palette"><div class="line"><h2>Color palette <span id="paletteName"></span></h2><div id="ptools" class="tools"></div></div><div class="bar" id="bar" role="group" aria-label="Scene gradient" aria-describedby="paletteHint"></div>
+<div class="card palette"><div class="line"><h2>Color palette <span id="paletteName"></span></h2><div id="ptools" class="tools"></div></div><div class="bar" id="bar" role="group" aria-label="Color gradient" aria-describedby="paletteHint"></div>
 <small id="paletteHint">Tap a dot to change its color. Drag dots closer for a quicker blend or farther apart for a gradual one.</small><div class="brightness" id="brightness"></div></div>
 </section>
-<aside class="card"><div class="line"><h2>Scene lights <span class="count" id="count"></span></h2><button class="bare" id="add"></button></div>
-<div id="members"></div><div class="panelbottom"><button class="secondary" id="arrange"></button></div></aside></div></section>
+<aside class="card"><div class="line"><h2><span id="membersTitle">Lights</span> <span class="count" id="count"></span></h2><button class="bare" id="add"></button></div>
+<div id="members"></div><div class="panelbottom" id="orderPanel"><button class="secondary" id="arrange"></button></div></aside></div></section>
 <section id="other" hidden></section></main><dialog id="modal"></dialog><div role="status" id="toast" hidden></div>
 <script src="./ha.js"></script></body></html>

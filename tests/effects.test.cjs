@@ -3,7 +3,7 @@ const fs=require('node:fs')
 const vm=require('node:vm')
 const commands=[]
 const controls={send:{isConnected:true},sent:{},modal:{open:true}}
-const sandbox={workspace:{preview:false},URL,AbortSignal,console,matchMedia:()=>({matches:false}),document:{createElement:()=>({getContext:()=>({createImageData:()=>({})})}),addEventListener(){}},render(){},$:key=>controls[key],state:{level:75,colors:[{c:'#112233'},{c:'#990099'}]},rgb:c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),hex:a=>'#'+a.map(x=>Math.round(x).toString(16).padStart(2,'0')).join(''),clamp:(x,a,b)=>Math.max(a,Math.min(b,x)),shapes:{},sample:()=>'#330022',fetch:async (url,opt)=>{commands.push({url,opt});return {ok:true,json:async()=>url.endsWith('/json/info')?{mac:'test-device'}:{success:true}}}}
+const sandbox={workspace:{preview:false},URL,AbortSignal,console,matchMedia:()=>({matches:false}),document:{createElement:()=>({getContext:()=>({createImageData:()=>({})})}),addEventListener(){}},render(){},restoreEffect(){},$:key=>controls[key],state:{level:75,colors:[{c:'#112233'},{c:'#990099'}]},rgb:c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),hex:a=>'#'+a.map(x=>Math.round(x).toString(16).padStart(2,'0')).join(''),clamp:(x,a,b)=>Math.max(a,Math.min(b,x)),shapes:{},sample:()=>'#330022',fetch:async (url,opt)=>{commands.push({url,opt});return {ok:true,json:async()=>url.endsWith('/json/info')?{mac:'test-device'}:{success:true}}}}
 const run=src=>vm.runInNewContext(src,sandbox)
 for(const file of ['effects','wled'])run(fs.readFileSync('led_studio/web/'+file+'.js','utf8'))
 run('bank=parsePresets({"0":{},"1":{"n":"First","seg":{"fx":9}},"3":{"n":"Unknown","seg":{"fx":205}},"5":{"playlist":{}},"6":{"seg":[{"fx":0,"col":[[25,35,45]]}]}})')

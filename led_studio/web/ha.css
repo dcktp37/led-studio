@@ -1,7 +1,7 @@
 #haRow{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:14px}
 #haRow button{font-size:14px;min-height:37px;padding:0 12px}
 #saved{font-size:13px;color:var(--mute);flex:1}
-#haRow #applyNow,#haRow #stream,#haLights{white-space:nowrap}
+#haRow #stream,#haLights{white-space:nowrap}
 #linkIntro{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;text-align:center;padding:12px;background:radial-gradient(ellipse at center,#201934e0,transparent)}
 #linkIntro strong{font-size:22px;letter-spacing:-.5px}
 #introHint{font-size:14px;line-height:1.45;color:#c0bfcc;max-width:290px}
@@ -11,36 +11,25 @@
 .haLight span{min-width:0;overflow-wrap:anywhere}
 .haLight small{display:block;white-space:normal}
 #rows{overscroll-behavior:contain}
-#rateList small{white-space:normal}
 
 #errorBox{padding:10px;margin-top:10px;background:#4a2a33;color:#ffd5d2;border-radius:10px}
 .haLight{display:flex;align-items:center;gap:13px;cursor:pointer;border-bottom:1px solid var(--line);padding:10px 4px;overflow-wrap:anywhere}
 .haLight input{width:20px;height:20px;flex:none}
 #findLight{margin-block:12px}
 #logLines{font:13px/1.5 monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:48vh;overflow:auto;background:#101016;border-radius:9px;padding:12px}
-#review small{overflow-wrap:anywhere}
 #rows{max-height:40dvh;overflow:auto}
-#playStatus{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-top:12px;border:1px solid #326757;background:#172e29;border-radius:15px;padding:8px 10px}
-#playing{text-align:left;justify-content:flex-start;line-height:1.45;color:#9ef3cf;flex:1}
-#playing:before{content:'';flex:none;width:9px;height:9px;border-radius:50%;background:#72edb3;box-shadow:0 0 12px #66e398a0}
-#stopStream{min-height:40px;padding:0 12px}
+#playStatus{display:grid;gap:8px;margin-top:12px}
+.playRow{display:flex;align-items:center;gap:10px;justify-content:space-between;border:1px solid #326757;background:#172e29;border-radius:15px;padding:8px 10px}
+.playRow .danger{flex:none;min-height:40px;padding:0 14px}
+.playing{text-align:left;justify-content:flex-start;line-height:1.45;color:#9ef3cf;flex:1;white-space:normal;overflow-wrap:anywhere;min-width:0}
+.playing:before{content:'';flex:none;width:9px;height:9px;border-radius:50%;background:#72edb3;box-shadow:0 0 12px #66e398a0}
+.playing.waiting:before{background:#a5a5b3;box-shadow:none}
 #playStats{font:13px/1.6 monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-#rateList{max-height:36dvh;overflow:auto}
-.rateRow{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:10px 0}
-.rateRow span{overflow-wrap:anywhere;min-width:0}
-.rateRow select{width:135px;flex:none;font-size:14px;padding:8px}
-#review select{margin-bottom:12px}
 @media(max-width:850px){
   #haRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
   #haRow button{min-height:41px;font-size:14px;padding:0 12px}
   #haRow #saved{grid-column:1/-1;font-size:13px}
-  #haRow #stream,#haRow #applyNow{grid-column:1/-1}
-  #haRow:has(#stream:not([hidden])){grid-template-columns:1fr 1fr auto}
-  #haRow:has(#stream:not([hidden])) #haLights{grid-column:1/3}
-  #haRow:has(#stream:not([hidden])) #stream{grid-column:1/2}
-  #haRow:has(#stream:not([hidden])) #applyNow{grid-column:2/4}
-  #haRow #haLights{white-space:normal}
-  #haRow:has(#stream:not([hidden])) #stream,#haRow:has(#stream:not([hidden])) #applyNow{font-size:13px;padding:0 6px}
+  #haRow #stream{grid-column:1/-1}
 }
 
 .otherModes{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;color:#d8d6e4;font-size:14px}
@@ -67,22 +56,22 @@
 .savedRow{margin-top:12px;padding:12px 0;border-top:1px solid var(--line)}
 .savedRow .scanActions{margin-top:8px}
 #separateLan{margin-top:10px}
-#dashboardEffects{border-block:1px solid var(--line);padding:12px 0;margin:16px 0;overflow-wrap:anywhere}
-#dashboardEffects summary{color:var(--vio);cursor:pointer;font-weight:600;line-height:2}
-#dashboardEffects input,#publishEffect{width:100%;margin-top:10px}
-.dashboardSettings small{display:block;white-space:normal;line-height:1.45;margin:6px 0;overflow-wrap:anywhere}
-.dashboardSettings summary{cursor:pointer;color:var(--vio);font-weight:600;padding:14px 0}
-.dashboardSettings select{width:100%;max-width:100%}
-#destinations{max-height:32vh;overflow:auto;overscroll-behavior:contain}
-#resumeLights button{margin-bottom:8px;white-space:normal;overflow-wrap:anywhere;height:auto;min-height:44px}
 
 .scanActions .lanTest{color:#d4d1e2}
 #testStatus{overflow-wrap:anywhere}
-#playing,#lastRun,.reviewRoute{white-space:normal;overflow-wrap:anywhere;min-width:0;height:auto;line-height:1.4}
-#lastRun{width:100%;margin-top:8px;font-size:14px;min-height:44px}
-#stopStream{flex:none}
-#rateList .reviewRoute{margin-bottom:10px;padding:10px}
-
 #scanSearch{width:100%;min-width:0;margin:12px 0 0;font-size:16px}
 #manualPicker{margin:6px 0 12px}
 #deviceCards .scanRow[hidden]{display:none}
+
+#modeBar{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin-top:20px}
+#modeSwitch{display:flex;padding:4px;border-radius:14px;background:#202027;border:1px solid #32323d;gap:3px}
+#modeSwitch button{color:var(--mute);border-radius:10px;font-size:15px;min-height:40px;padding:0 20px;white-space:nowrap}
+#modeSwitch button.active{background:var(--vio);color:#201531}
+#modeSwitch button:not(.active):hover{color:white}
+#modeHint{flex:1;min-width:240px;font-size:14px;overflow-wrap:anywhere}
+#modeHint.problem{color:#ffc999}
+#modeBar+.title{margin-top:18px}
+.savedGroup{margin-bottom:36px}
+.savedGroup p{margin-top:10px}
+#zoneStream{margin:6px 0 12px}
+@media(max-width:650px){#modeSwitch{width:100%}#modeSwitch button{flex:1}#modeHint{min-width:100%}}

@@ -1,7 +1,7 @@
 FROM python:3.13-alpine
-LABEL io.hass.type="addon" io.hass.name="LED Studio" io.hass.version="0.3.0-alpha.1" io.hass.arch="amd64|aarch64"
+LABEL io.hass.type="addon" io.hass.name="LED Studio" io.hass.version="0.4.0-alpha.1" io.hass.arch="amd64|aarch64"
 WORKDIR /app
-COPY server.py govee.py ./
+COPY *.py ./
 COPY web/ ./web/
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 EXPOSE 8099

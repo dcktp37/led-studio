@@ -8,7 +8,7 @@ import operator
 import os
 from pathlib import Path
 import tempfile
-import threading
+import time
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -22,13 +22,19 @@ KEY = LIGHT["entity"]
 RGB = [[255, 0, 0], [0, 255, 0], [0, 0, 255]]
 
 
-def stream():
-    return dict(entity=KEY, level=33, dreamview=True, zones=3,
-                interval_ms=100, frames=[RGB]*256)
+def stream(**extra):
+    return dict(dict(entity=KEY, level=33, zones=3, frames=[RGB]*256), **extra)
 
 
 def start(*tracks):
-    return dict(action="start", duration=30, period_ms=5000, targets=list(tracks))
+    return dict(action="start", id="room", name="Room", kind="room", plan=dict(period_ms=5000, targets=list(tracks)))
+
+
+def wait(check):
+    end = time.monotonic() + 3
+    while not check():
+        assert time.monotonic() < end, "Timed out"
+        time.sleep(.01)
 
 
 class LocalTest(unittest.TestCase):
@@ -37,8 +43,8 @@ class LocalTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.ha = MagicMock(side_effect=AssertionError("Unexpected HA call"))
         self.app = s.Studio(Path(tmp.name), self.ha)
-        self.app.preview = False
-        self.frame = dict(targets=[dict(entity=KEY, level=24, rgb=[12, 34, 56])])
+        self.app.preview, self.app.player.enabled = False, True
+        self.addCleanup(self.app.player.close)
 
     def test_registry_identity_is_private_and_exact(self):
         lights = [dict(entity="light."+name, model="", mode="rgb") for name in ("front", "side", "other")]
@@ -84,8 +90,14 @@ class LocalTest(unittest.TestCase):
 
     def test_only_report_known_power(self):
         for value, expected in [(1,True), (0,False), ("0",None), (None,None)]:
-            data = g.packet("devStatus", color=dict(r=1,g=2,b=3), onOff=value)
-            self.assertEqual(g.parse_reply(data, IP), ("status",expected))
+            kind, status = g.parse_reply(g.packet("devStatus", onOff=value), IP)
+            self.assertEqual((kind, status.get("on")), ("status", expected))
+        full = dict(color=dict(r=1,g=2,b=3), onOff=1, brightness=40, colorTemInKelvin=2700)
+        self.assertEqual(g.parse_reply(g.packet("devStatus", **full), IP)[1],
+                         dict(on=True, brightness=40, color=[1,2,3], kelvin=2700))
+        for bad in (dict(brightness=0), dict(brightness=True), dict(color=dict(r=1,g=2)),
+                    dict(color=[1,2,3]), dict(colorTemInKelvin=0)):
+            self.assertEqual(g.parse_reply(g.packet("devStatus", **bad), IP), ("status", {}))
 
     def test_parse(self):
         self.assertEqual(LIGHT['name'], 'Govee H7075 · 0102')
@@ -111,6 +123,7 @@ class LocalTest(unittest.TestCase):
         lights = self.app.discover_lan()
         self.assertEqual(list(lights), [KEY])
         self.assertIs(lights[KEY]['on'], False)
+        self.assertEqual(lights[KEY]['status'], dict(on=False, color=[0,1,0]))
         sock.bind.assert_called_once_with(("", 4002))
         self.assertEqual([c.args[1] for c in sock.sendto.call_args_list],
                          [(g.GROUP, 4001), (IP,4003), (other,4003), (g.GROUP,4001)])
@@ -118,79 +131,71 @@ class LocalTest(unittest.TestCase):
 
     @patch.object(g, 'transmit')
     @patch.object(g, 'discover', return_value={KEY: LIGHT})
-    def test_apply_and_preview(self, discovery, send):
-        self.app.preview = True
-        with self.assertRaises(s.Problem):
-            self.app.apply(self.frame)
-        with self.assertRaises(s.Problem):
-            self.app.playback(start(stream()))
+    def test_preview_sends_nothing(self, discovery, send):
+        self.app.preview, self.app.player.enabled = True, False
+        for call in (lambda: self.app.test(dict(entity=KEY)), lambda: self.app.playback(start(stream()))):
+            with self.assertRaises(s.Problem):
+                call()
         discovery.assert_not_called()
         send.assert_not_called()
-        self.app.preview = False
-        self.assertEqual(self.app.apply(self.frame)['results'], [dict(entity=KEY, sent=True)])
-        messages = [json.loads(c.args[1])['msg'] for c in send.call_args_list]
-        self.assertTrue(all(c.args[0] == IP for c in send.call_args_list))
-        self.assertEqual([m['cmd'] for m in messages], ['turn', 'brightness', 'colorwc'])
-        self.assertEqual(messages[2]['data'], dict(color=dict(r=12,g=34,b=56), colorTemInKelvin=0))
-        self.app.last = 0
-        self.frame['targets'][0]['level'] = 0
-        self.app.apply(self.frame)
-        send.assert_called_with(IP, g.packet('turn', value=0))
+
+    def play(self, *targets, status=None, check=lambda sent: len(sent) > 5):
+        """Play on a light that reports this status, then stop. Return what was sent while each lasted."""
+        sent = []
+        light = dict(LIGHT, status=status)
+        with patch.object(g, 'discover', return_value={KEY: light}), \
+                patch.object(g, 'transmit', lambda ip, raw: sent.append((ip, json.loads(raw)['msg']))):
+            self.app.playback(start(*targets))
+            wait(lambda: check(sent))
+            self.route = self.app.player.status()["tracks"][0]["route"]
+            self.app.playback(dict(action="stop", id="room"))
+            wait(lambda: not self.app.player.status()["tracks"])
+        self.assertEqual({ip for ip, _ in sent}, {IP})
+        return [message for _, message in sent]
+
+    def test_fixed_color_and_restore(self):
+        sent = self.play(dict(entity=KEY, level=24, frames=[[12, 34, 56]]), check=lambda sent: len(sent) == 3,
+                         status=dict(on=True, brightness=70, color=[9, 8, 7]))
+        color = lambda r, g, b: dict(cmd="colorwc", data=dict(color=dict(r=r, g=g, b=b), colorTemInKelvin=0))
+        self.assertEqual(sent[:3], [dict(cmd="turn", data=dict(value=1)),
+                                    dict(cmd="brightness", data=dict(value=24)), color(12, 34, 56)])
+        self.assertEqual(sent[3:], [dict(cmd="brightness", data=dict(value=70)), color(9, 8, 7)] * 2)
+        self.assertEqual(self.route, "Govee LAN")
+        self.ha.assert_not_called()
+
+    def test_zones_and_release(self):
+        sent = self.play(stream(), status=dict(on=False, color=[1, 1, 1]))
+        packets = [base64.b64decode(m['data']['pt']) for m in sent if m['cmd'] == 'razer']
+        self.assertEqual(packets[0].hex(), "bb0001b1010a")
+        self.assertEqual(packets[1][:-1].hex(), "bb000bb00003ff000000ff000000ff")
+        self.assertEqual(packets[-1].hex(), "bb0001b1000b")
+        self.assertTrue(all(reduce(operator.xor, p) == 0 for p in packets))
+        self.assertEqual(sent[-2:], [dict(cmd="turn", data=dict(value=0))] * 2)
         self.ha.assert_not_called()
 
     @patch.object(g, 'transmit')
     @patch.object(g, 'discover', return_value={})
     def test_missing_never_falls_back(self, discovery, send):
-        self.frame['targets'].append(dict(entity='light.wall', level=88, rgb=RGB[0]))
-        with self.assertRaisesRegex(s.Problem, "No fallback"):
-            self.app.apply(self.frame)
+        def error():
+            return self.app.player.status()["tracks"][0].get("last_error")
+        self.app.playback(start(stream(alias="light.wall")))
+        wait(error)
+        self.assertNotIn("4002", error())
+        self.app.playback(dict(action="stop", id="room"))
+        wait(lambda: not self.app.player.status()["tracks"])
         self.app.lan.last = float("-inf")
         discovery.side_effect = OSError(errno.EADDRINUSE, "busy")
-        with self.assertRaisesRegex(s.Problem, "4002"):
-            self.app.playback(start(stream()))
+        self.app.playback(start(stream()))
+        wait(error)
+        self.assertIn("4002", error())
         send.assert_not_called()
         self.ha.assert_not_called()
 
     def test_constraints(self):
-        ha = dict(LIGHT, entity='light.test')
-        fixtures = {KEY:LIGHT, 'light.test':ha}
-        for invalid in [dict(entity='light.test'), dict(interval_ms=20), dict(zones=2),
-                        dict(zones=65), dict(dreamview=False), dict(frames=[[[300,0,0]]*3]*256)]:
-            with self.assertRaises(s.Problem):
-                s.compile_tracks(start({**stream(), **invalid}), fixtures)
-        many = {KEY+str(i):LIGHT for i in range(5)}
-        with self.assertRaises(s.Problem):
-            s.compile_tracks(start(*(dict(stream(), entity=k, interval_ms=50) for k in many)), many)
-
-    @patch.object(g, 'discover', return_value={KEY:LIGHT})
-    def test_stream_and_release(self, discovery):
-        packets = []
-        got_frame = threading.Event()
-        released = threading.Event()
-
-        def transmit(ip, raw):
-            msg = json.loads(raw)["msg"]
-            if msg["cmd"] == "razer":
-                p = base64.b64decode(msg['data']['pt'])
-                packets.append(p)
-                if p[3] == 0xb0:
-                    got_frame.set()
-                if p[3:5] == b"\xb1\x00":
-                    released.set()
-
-        with patch.object(g, 'transmit', transmit):
-            result = self.app.playback(start(stream()))
-            try:
-                self.assertTrue(got_frame.wait(2))
-                self.assertEqual(result["tracks"][0]["route"], "DreamView")
-            finally:
-                self.app.playback(dict(action="stop"))
-                self.assertTrue(released.wait(2))
-        self.assertEqual(packets[0].hex(), "bb0001b1010a")
-        self.assertEqual(packets[1][:-1].hex(), "bb000bb00003ff000000ff000000ff")
-        self.assertEqual(packets[-1].hex(), "bb0001b1000b")
-        self.assertTrue(all(reduce(operator.xor, p) == 0 for p in packets))
-        self.ha.assert_not_called()
+        for invalid in [dict(entity='light.test'), dict(zones=2), dict(zones=65), dict(zones=1),
+                        dict(frames=[RGB]*5), dict(frames=[[[300,0,0]]*3]*256)]:
+            with self.subTest(invalid), self.assertRaises(s.Problem):
+                self.app.playback(start(stream(**invalid)))
 
     @patch.dict(os.environ, {"SUPERVISOR_TOKEN": "test"})
     @patch.object(s, 'HTTPConnection')
