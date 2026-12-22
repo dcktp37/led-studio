@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id), esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const shapes={
 Studio:'M4 7h5m4 0h7M4 17h9m4 0h3 M9 4v6h4V4z M13 14v6h4v-6z',
-Scenes:'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z',
+Saved:'M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z',
 Lights:'M9 18h6m-5 3h4M9 15c0-3-4-3-4-7a7 7 0 0 1 14 0c0 4-4 4-4 7z',
 down:'m6 9 6 6 6-6',undo:'m8 4-5 5 5 5M3 9h11a6 6 0 0 1 0 12h-3',redo:'m16 4 5 5-5 5m5-5H10a6 6 0 0 0 0 12h3',save:'M6 3h12v18l-6-4-6 4z',
 info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 16v-5m0-3v.1',close:'m6 6 12 12M18 6 6 18',plus:'M5 12h14M12 5v14',
@@ -52,7 +52,7 @@ function toast(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(
 function modal(title,html){let d=$('modal');d.innerHTML='<div class="line heading"><h2>'+esc(title)+'</h2>'+btn('close','Close','closeModal()')+'</div>'+html;if(!d.open)d.showModal();d.scrollTop=0}
 function closeModal(){$('modal').close()}
 $('modal').onclick=e=>{if(e.target===$('modal')&&e.target.getBoundingClientRect().left>e.clientX||e.target===$('modal')&&e.clientY<e.target.getBoundingClientRect().top)closeModal()}
-function info(){modal('Using LED Studio','<p>Choose Scan lights and tap a preview. Use Choose manually for Home Assistant entities missing from the scan. Recognized lights get their shape and controls automatically. Virtual devices only appear in the editor. Preview only blocks outgoing commands. To enable them, disable preview_only in the app configuration and restart.</p><p>Use a blank grid or a photo from this device. Drag lights to place them, or use Add to include a fixture. Tap a strip, then move its ends or drag a + handle to create a bend.</p><p>Use Devices to define a fixture once for every scene. Position mapping samples one gradient across the whole layout. Order mode follows the list. Tap a light in the list to override its color.</p><p>LED counts and control zones are separate. Tap a fixture and choose Shape to set its sample positions. Matching segments are assigned automatically. Use Advanced settings to override the defaults. Remove a selected fixture with the trash button. Apply frame sends a snapshot or a supported effect. Play on lights runs a loop in the background. Each entity receives one color at a time.</p>')}
+function info(){modal('Using LED Studio','<p><b>Room</b> plays one animation across all of your lights, the way you arranged them. Add lights, drag them into place, pick an animation and choose Play room. It keeps running after you close the app, until you choose Stop.</p><p><b>Light effect</b> saves an animation to one light. Choose the light, design the effect and choose Save. Turn it on and off later with the LED Studio card or an automation in Home Assistant. Try on light runs it right away.</p><p>Save updates what you have open. Use the pencil to rename it or save a copy. Everything you save is listed under Saved.</p><p>Choose Scan lights to find your lights. Recognized models get their shape automatically. Tap a strip, then move its ends or drag a + handle to create a bend. Choose Shape to change the size and zones of a light everywhere it is used.</p><p>Tap a light in the list to give it a fixed color, or turn it off to leave it out. While Room is playing it controls every light in it. LED Studio picks a safe update speed for each light. Lights that use a cloud service update every 15 seconds.</p><p>Virtual lights only appear in the editor. Preview only blocks commands to your lights. To enable them, turn off preview_only in the app configuration and restart.</p>')}
 $('info').innerHTML=icon('info')+' Help';$('info').onclick=info
 const rgb=c=>[1,3,5].map(i=>parseInt(c.slice(i,i+2),16)),hex=a=>'#'+a.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('')
 function sample(x){let a=state.colors,b=a.findIndex(t=>t.x>=x);if(b<0)return a.at(-1).c;if(!b)return a[0].c;let l=a[b-1],r=a[b],t=(x-l.x)/(r.x-l.x),q=rgb(r.c);return hex(rgb(l.c).map((v,i)=>v*(1-t)+q[i]*t))}
@@ -62,21 +62,24 @@ if(d.mode==='white'){k=l.k||Math.round((2700+3800*rgb(c)[2]/Math.max(...rgb(c),1
 if(d.mode==='dim'||d.mode==='binary')c='#ffdfa5'
 if(d.mode==='binary')v=v>0?100:0
 return {c,v,k}}
-function range(id,v,min=0,max=100){return '<input type="range" id="'+id+'" aria-label="'+({speed:'Animation speed',intensity:'Background visibility',density:'Pattern repetitions',level:'Scene brightness',dim:'Light brightness',kelvin:'White temperature'}[id])+'" min="'+min+'" max="'+max+'" value="'+v+'" style="--track:linear-gradient(to right,#c8b4ff '+(v-min)/(max-min)*100+'%,#41414c 0)">'}
+function range(id,v,min=0,max=100){return '<input type="range" id="'+id+'" aria-label="'+({speed:'Animation speed',intensity:'Background visibility',density:'Pattern repetitions',level:'Brightness',dim:'Light brightness',kelvin:'White temperature'}[id])+'" min="'+min+'" max="'+max+'" value="'+v+'" style="--track:linear-gradient(to right,#c8b4ff '+(v-min)/(max-min)*100+'%,#41414c 0)">'}
 function updateTrack(el){el.style.setProperty('--track','linear-gradient(to right,#c8b4ff '+(el.value-el.min)/(el.max-el.min)*100+'%,#41414c 0)')}
 function bind(id,fn){let e=$(id),before;e.oninput=()=>{if(!before)before=snapshot();fn(+e.value);updateTrack(e);paint()};e.onchange=()=>{if(before)record(before);before=null;toolbar()}}
-function toolbar(){$('toolbar').innerHTML=btn('undo','Undo','historyStep(back,forward)',!back.length)+btn('redo','Redo','historyStep(forward,back)',!forward.length)+'<button class="primary" onclick="saveDialog()">'+icon('save')+'<span>Save<span class="wide"> scene</span></span></button>'}
+function toolbar(){$('toolbar').innerHTML=btn('undo','Undo','historyStep(back,forward)',!back.length)+btn('redo','Redo','historyStep(forward,back)',!forward.length)+(openItem()?btn('edit','Rename or save as new','nameDialog()'):'')+'<button class="primary" onclick="saveDesign()">'+icon('save')+'<span>Save</span></button>'}
 function render(){
 prepareLayout()
-$('nav').innerHTML=['Studio','Scenes','Devices'].map(n=>'<button class="'+(page===n?'active':'')+'" onclick="go(this.textContent)">'+icon(n)+n+'</button>').join('')
+$('nav').innerHTML=['Studio','Saved','Devices'].map(n=>'<button class="'+(page===n?'active':'')+'" onclick="go(this.textContent)">'+icon(n)+n+'</button>').join('')
 $('studio').hidden=page!=='Studio';$('other').hidden=page==='Studio'
 updateStatus();if(page!=='Studio')return page==='Devices'?manager():collection()
-toolbar();$('room').textContent=state.group
+toolbar();modeUI()
 $('ptools').innerHTML=btn('reverse','Reverse palette','reverse()')+btn('mix','Choose a random still palette','shuffle()')+btn('plus','Add color stop','addStop()',state.colors.length>=7)
-$('add').innerHTML=icon('plus')+'Add';$('add').onclick=imports
+const single=editorMode==='effect'
+$('membersTitle').textContent=single?'Light':'Lights'
+$('count').hidden=$('orderPanel').hidden=single
+$('add').innerHTML=single?(state.lights.length?'Change':'Choose'):icon('plus')+'Add';$('add').onclick=imports
 $('arrange').innerHTML=icon('order')+(state.byOrder?' List order':' '+fields[state.field||'x']);$('arrange').onclick=arrange
 $('all').onclick=allPalettes
-$('brightness').innerHTML=icon('sun')+'<label for="level">Scene brightness</label>'+range('level',state.level)+'<output id="percent">'+state.level+'%</output>'
+$('brightness').innerHTML=icon('sun')+'<label for="level">Brightness</label>'+range('level',state.level)+'<output id="percent">'+state.level+'%</output>'
 bind('level',v=>{state.level=v;$('percent').textContent=v+'%'})
 layoutTools()
 paint();bar();motionUI()
@@ -109,7 +112,7 @@ function picker(c){return '<input aria-label="Choose a color" type="color" id="c
 function connectPicker(fn){$('color').oninput=()=>{$('hex').value=$('color').value;fn($('color').value)};$('hex').oninput=()=>{let c=$('hex').value.replace(/^#/,'');if(/^[0-9a-f]{6}$/i.test(c)){$('color').value='#'+c;fn('#'+c)}}}
 function swatch(b){$('color').value=b.dataset.color;$('color').oninput()}
 function editStop(i,add){let s=add||state.colors[i]
-modal(add?'Add color':'Color '+(i+1)+' of '+state.colors.length,'<p>This color sits at '+Math.round(s.x*100)+'% of the scene gradient.</p>'+picker(s.c)+'<div class="actions">'+(!add&&state.colors.length>2?'<button class="secondary" id="remove">Remove</button>':'')+'<button class="primary" id="done">Apply color</button></div>')
+modal(add?'Add color':'Color '+(i+1)+' of '+state.colors.length,'<p>This color sits at '+Math.round(s.x*100)+'% of the gradient.</p>'+picker(s.c)+'<div class="actions">'+(!add&&state.colors.length>2?'<button class="secondary" id="remove">Remove</button>':'')+'<button class="primary" id="done">Apply color</button></div>')
 connectPicker(()=>{});$('done').onclick=()=>{if(!/^#?[a-f\d]{6}$/i.test($('hex').value)){return $('hex').focus()}let c=$('color').value;closeModal();change(()=>{state.pal=-1;if(add)state.colors.splice(i,0,{x:s.x,c});else s.c=c})}
 if($('remove'))$('remove').onclick=()=>{closeModal();change(()=>{state.colors.splice(i,1);state.pal=-1})}}
 function landscape(canvas,colors,n){
@@ -125,8 +128,8 @@ function tiles(id,n){let el=$(id);el.innerHTML=presets.slice(0,n).map(([name],i)
 function choose(i){closeModal();change(()=>{state.pal=i;state.colors=stops(i);state.motion=null;state.native=null})}
 function allPalettes(){modal('Palettes','<div class="collection" style="grid-template-columns:1fr 1fr" id="allTiles"></div>');tiles('allTiles',presets.length)}
 function option(name,sub,fn,on=false,ic='Lights'){return '<button class="option '+(on?'selected':'')+'" onclick="'+fn+'">'+icon(ic)+'<span>'+esc(name)+'<small>'+esc(sub)+'</small></span>'+(on?icon('check'):'')+'</button>'}
-function pickLights(){if(!myDevices().length)return imports();modal('Scene lights','<p>Choose which fixtures share this palette.</p><div class="options">'+myDevices().map(d=>option(d.name,(bindings[d.id]||'Virtual')+' · '+profileSummary(profileFor(d.id)),'chooseLight('+d.id+')',state.lights.some(l=>l.id===d.id),d.icon)).join('')+'</div><div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>')}
-function chooseLight(id){let i=state.lights.findIndex(l=>l.id===id),y=$('modal').scrollTop;change(()=>{state.group='Custom group';if(i<0){state.lights.push(make(id));selected=id}else state.lights.splice(i,1)});pickLights();$('modal').scrollTop=y}
+function pickLights(){if(!myDevices().length)return imports();modal(editorMode==='room'?'Lights in this room':'Light for this effect','<p>'+(editorMode==='room'?'Choose which lights share this animation.':'Choose one light.')+'</p><div class="options">'+myDevices().map(d=>option(d.name,(bindings[d.id]||'Virtual')+' · '+profileSummary(profileFor(d.id)),'chooseLight('+d.id+')',state.lights.some(l=>l.id===d.id),d.icon)).join('')+'</div><div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>')}
+function chooseLight(id){let i=state.lights.findIndex(l=>l.id===id),y=$('modal').scrollTop;change(()=>{state.group='Custom group';if(i<0){addLight(make(id));selected=id}else state.lights.splice(i,1)});pickLights();$('modal').scrollTop=y}
 function arrange(){modal('Palette mapping','<div class="options">'+Object.entries(fields).map(([k,name])=>option(name,'Across the whole layout','setField('+Object.keys(fields).indexOf(k)+')',!state.byOrder&&(state.field||'x')===k,'layers')).join('')+option('List order','Tap two lights below to swap their order.','setOrder(true)',!!state.byOrder,'order')+'</div><br><div class="options" id="orderList">'+state.lights.map((l,i)=>option((i+1)+' · '+data[l.id].name,output(i).c,'swap(this,'+i+')',false,data[l.id].icon)).join('')+'</div><div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>');editing=null}
 function swap(el,i){if(editing===null){editing=i;el.classList.add('selected');return}let a=state.lights;change(()=>{state.byOrder=true;[a[editing],a[i]]=[a[i],a[editing]]});arrange()}
 function light(i){let l=state.lights[i],d=data[l.id],o=output(i);selected=l.id;inspect();paint()
@@ -139,8 +142,3 @@ if($('dim'))bind('dim',v=>{l.level=v;$('dout').textContent=v+'%'})
 if($('kelvin'))bind('kelvin',v=>{l.k=v;$('kout').textContent=v+' K'})
 if($('color')){let newColor=true;connectPicker(c=>{if(newColor)record();newColor=false;l.color=c;paint();toolbar()})}
 if($('follow'))$('follow').onclick=()=>{closeModal();change(()=>{l.color=null;delete l.k})}}
-function loadScene(i){record();state=structuredClone(scenes[i].state);state.sceneKey||='legacy-'+scenes[i].name;shelf=state.motion?'motion':'still';selected=null;zoom=1;go('Studio')}
-function removeScene(i){modal('Delete scene?','<p>'+esc(scenes[i].name)+'</p><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="danger" id="delete">Delete</button></div>');$('delete').onclick=()=>{scenes.splice(i,1);persist();closeModal();collection()}}
-function collection(){
-$('other').innerHTML='<div class="line title"><h1>Scenes</h1><button class="primary" onclick="go(&quot;Studio&quot;)">'+icon('Studio')+'Studio</button></div><p>'+(scenes.length?'Tap a scene to open it with the latest device profiles.':'Save your first scene in Studio to see it here.')+'</p><div class="collection">'+scenes.map((s,i)=>'<div class="card"><button class="tile" onclick="loadScene('+i+')"><canvas></canvas>'+(s.state.motion?icon('play'):'')+esc(s.name)+'</button><div class="line"><small>'+esc(s.state.group)+' · '+s.state.lights.length+' lights</small><button class="bare" onclick="removeScene('+i+')">Delete</button></div></div>').join('')+'</div>'
-$('other').querySelectorAll('canvas').forEach((c,i)=>sceneThumbnail(c,scenes[i].state))}

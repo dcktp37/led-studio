@@ -1,9 +1,10 @@
-"""Exercise the dashboard controller with virtual time and a simulated HA service."""
+"""Exercise the companion controller with virtual time and a simulated HA service."""
 import asyncio
 import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from test_server import FakeCore, row, s
 from test_playback import track, request
@@ -20,10 +21,8 @@ def rainbow():
                 level=65, frames=track()["frames"])
 
 
-def mirror():
-    state = row("shower_dashboard", "rgb")
-    state["attributes"]["led_studio_source"] = "light.wall"
-    return state
+COMPANION = ("publish_effect", "remove_effect", "control", "describe", "room_frame", "room_release")
+RED = {"rgb_color": [255, 0, 0], "brightness_pct": 40}
 
 
 class HandoffTest(unittest.IsolatedAsyncioTestCase):
@@ -36,31 +35,80 @@ class HandoffTest(unittest.IsolatedAsyncioTestCase):
             self.sent.append((action, params))
 
         def schedule(delay, tick):
-            self.pending.append(tick)
-            return lambda: self.pending.remove(tick) if tick in self.pending else None
+            job = (delay, tick)
+            self.pending.append(job)
+            return lambda: self.pending.remove(job) if job in self.pending else None
 
-        self.player = cycle.Controller(send, lambda: None, schedule, lambda: self.now)
+        self.player = cycle.Controller(send, schedule, lambda: self.now)
         self.effect = rainbow()
+        self.name = cycle.validate(self.effect)
 
-    async def test_warm_white_stays_until_follow(self):
-        controller = self.player
-        await controller.select(cycle.validate(self.effect), None, cycle=self.effect)
-        self.assertEqual(self.sent[-1][1]["rgb_color"], [0, 0, 200])
-        self.now = 4.25
-        await self.pending.pop()(None)
-        self.assertEqual(self.sent[-1][1]["rgb_color"], [128, 0, 200])
-        stale_tick = self.pending[0]
+    def color(self):
+        return self.sent[-1][1]["rgb_color"]
+
+    async def fire(self):
+        delay, tick = self.pending.pop()
+        self.now += delay
+        await tick(None)
+
+    async def test_effect_follows_the_clock_and_stops_for_a_manual_color(self):
+        await self.player.play(self.name, self.effect, None)
+        self.assertEqual(self.color(), [0, 0, 200])
+        self.now = 3.75
+        await self.fire()
+        self.assertEqual(self.color(), [128, 0, 200])
+        stale = self.pending[0][1]
         manual = ("turn_on", {"color_temp_kelvin": 2700})
-        await controller.select(cycle.MANUAL, None, manual=manual)
-        self.assertEqual(self.pending, [])
-        await stale_tick(None)
-        self.assertFalse(await controller.room({"rgb_color": [1, 0, 0]}, None))
+        await self.player.manual(*manual, None)
+        self.assertFalse(self.pending)
+        await stale(None)
         self.assertEqual(self.sent[-1], manual)
-        await controller.select(cycle.FOLLOW, None)
-        self.assertEqual(len(self.sent), 3)
-        latest = {"rgb_color": [99, 33, 55]}
-        self.assertTrue(await controller.room(latest, None))
-        self.assertEqual(self.sent[-1], ("turn_on", latest))
+        self.assertEqual(self.player.mode, cycle.MANUAL)
+
+    async def test_room_takes_over_and_the_effect_returns(self):
+        await self.player.play(self.name, self.effect, None)
+        self.assertTrue(await self.player.room(RED, None))
+        self.assertEqual((self.player.mode, self.player.waiting), (cycle.ROOM, self.name))
+        self.assertEqual(self.sent[-1], ("turn_on", RED))
+        self.assertEqual([delay for delay, _ in self.pending], [cycle.LEASE])
+        self.assertTrue(await self.player.room(RED, None))
+        self.assertEqual(len(self.pending), 1)
+        await self.player.release()
+        self.assertEqual((self.player.mode, self.player.waiting), (self.name, None))
+        self.assertEqual(self.color(), [0, 0, 200])
+        self.assertEqual([delay for delay, _ in self.pending], [.5])
+        await self.player.release()
+        self.assertEqual(self.player.mode, self.name)
+
+    async def test_room_without_an_effect_leaves_the_light_alone_afterward(self):
+        await self.player.room(RED, None)
+        await self.player.release()
+        self.assertEqual(self.player.mode, cycle.MANUAL)
+        self.assertEqual(len(self.sent), 1)
+        self.assertFalse(self.pending)
+
+    async def test_choices_during_the_room_apply_when_it_stops(self):
+        await self.player.play(self.name, self.effect, None)
+        await self.player.room(RED, None)
+        await self.player.outside()
+        self.assertEqual((self.player.mode, self.player.waiting), (cycle.ROOM, None))
+        await self.player.play(self.name, self.effect, None)
+        self.assertEqual(self.sent[-1], ("turn_on", RED))
+        self.assertEqual(self.player.waiting, self.name)
+        await self.player.manual("turn_off", {}, None)
+        self.assertIsNone(self.player.waiting)
+        await self.player.release()
+        self.assertEqual(self.sent[-1], ("turn_off", {}))
+
+    async def test_effect_returns_if_the_app_disappears(self):
+        await self.player.play(self.name, self.effect, None)
+        await self.player.room(RED, None)
+        old = self.pending[0][1]
+        await self.player.room(RED, None)
+        await old(None)
+        self.assertEqual(self.player.mode, cycle.ROOM)
+        await self.fire()
+        self.assertEqual(self.player.mode, self.name)
 
     async def test_off_waits_for_in_flight_frame(self):
         entered, finish = asyncio.Event(), asyncio.Event()
@@ -72,51 +120,41 @@ class HandoffTest(unittest.IsolatedAsyncioTestCase):
             await original(*args)
 
         self.player.send = slow
-        play = asyncio.create_task(self.player.select("Rainbow", None, cycle=self.effect))
+        play = asyncio.create_task(self.player.play(self.name, self.effect, None))
         await entered.wait()
-        off = asyncio.create_task(self.player.select(cycle.MANUAL, None, manual=("turn_off", {})))
+        off = asyncio.create_task(self.player.manual("turn_off", {}, None))
         await asyncio.sleep(0)
         self.assertFalse(off.done())
         finish.set()
         await asyncio.gather(play, off)
         self.assertEqual(self.sent[-1], ("turn_off", {}))
         self.assertFalse(self.pending)
-        self.assertFalse(await self.player.room({}, None))
 
-    async def test_independent_effect_blocks_room_and_unload_cancels(self):
-        await self.player.select("Rainbow", None, cycle=self.effect)
-        self.assertFalse(await self.player.room({}, None))
+    async def test_saving_updates_a_running_or_waiting_effect(self):
+        blue = {**self.effect, "frames": [[0, 0, 255]] * 256}
+        await self.player.update(self.name, blue)
+        self.assertFalse(self.sent)
+        await self.player.play(self.name, self.effect, None)
+        await self.player.update(self.name, blue)
+        self.assertEqual(self.color(), [0, 0, 255])
+        self.assertEqual(len(self.pending), 1)
+        await self.player.room(RED, None)
+        await self.player.update(self.name, self.effect)
+        self.assertEqual(self.sent[-1], ("turn_on", RED))
+        await self.player.release()
+        self.assertEqual(self.color(), [0, 0, 200])
+
+    async def test_removing_an_effect_and_unloading_stop_it(self):
+        await self.player.play(self.name, self.effect, None)
+        await self.player.forget("Studio · Other")
+        self.assertEqual(self.player.mode, self.name)
+        await self.player.forget(self.name)
+        self.assertEqual(self.player.mode, cycle.MANUAL)
+        await self.player.play(self.name, self.effect, None)
         await self.player.close()
         self.assertFalse(self.pending)
-        self.assertEqual(len(self.sent), 1)
-
-    async def test_timer_resets_on_second_manual_change(self):
-        ctrl = self.player
-        await ctrl.room({}, None, rule="15")
-        await ctrl.outside("turn_on")
-        self.now = 899
-        self.assertEqual(ctrl.remaining(), 1)
-        self.assertFalse(await ctrl.room({}, None, rule="15"))
-        await ctrl.outside("turn_on")
-        self.now = 900
-        self.assertFalse(await ctrl.room({}, None))
-        self.now = 1800
-        self.assertTrue(await ctrl.room({}, None))
-
-    async def test_power_and_scene_rejoin_rules(self):
-        ctrl = self.player
-        await ctrl.room({}, None, rule="power")
-        await ctrl.outside("turn_off")
-        self.assertFalse(await ctrl.room({}, None, rule="power"))
-        await ctrl.outside("turn_on")
-        self.assertTrue(await ctrl.room({}, None, scene="one", rule="next"))
-        await ctrl.outside("turn_on")
-        self.assertFalse(await ctrl.room({}, None, scene="one", rule="next"))
-        self.assertTrue(await ctrl.room({}, None, scene="two", rule="always"))
-        await ctrl.outside("turn_off")
-        self.assertFalse(await ctrl.room({}, None, scene="three", rule="always"))
-        await ctrl.select(cycle.MANUAL, None)
-        self.assertFalse(await ctrl.room({}, None, rule="always"))
+        self.assertFalse(await self.player.room(RED, None))
+        self.assertEqual(len(self.sent), 2)
 
     async def test_bad_publication(self):
         for bad in ({"name": ""}, {"interval_ms": 50}, {"frames": [[1000, 0, 0]] * 256},
@@ -128,91 +166,98 @@ class HandoffTest(unittest.IsolatedAsyncioTestCase):
 class DashboardTest(unittest.TestCase):
     def setUp(self):
         self.ha = FakeCore()
-        self.ha.states.append(mirror())
+        self.ha.states.append(row("new", "rgbw", "off"))
+        self.ha.services = [{"domain": "led_studio", "services": dict.fromkeys(COMPANION)}]
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.app = s.Studio(Path(tmp.name), self.ha)
         self.body = dict(target=track(), name="Rainbow", period_ms=8500)
 
-    def test_home_wide_control_without_mirrors(self):
-        self.ha.states.pop()
-        self.ha.services = [{"domain":"led_studio","services":dict.fromkeys(
-            ("control","describe","room_frame","publish_effect"))}]
-        self.ha.states.append(row("new", "rgbw", "off"))
-        devices = self.app.targets_for([track()])
-        self.assertEqual(devices["light.wall"]["dashboard"], "light.wall")
-        self.assertEqual(devices["light.new"]["dashboard"], "light.new")
-        self.assertNotIn("dashboard", devices["light.lamp"])
-        self.assertFalse(self.ha.calls)
-        self.app.preview = False
-        self.app.publish(self.body)
-        self.assertEqual(self.ha.calls[-1][1]["source"], "light.wall")
-        self.app.apply({"targets":[{"entity":"light.new","level":60,"rgb":[10,20,30]}]})
-        self.assertEqual(self.ha.calls[-1], ("services/led_studio/control",
-            {"source":"light.new", "manual":{"brightness_pct":60,"rgb_color":[10,20,30]}}))
-        self.app.player = s.Playback(self.ha, *s.compile_tracks(request(track()), devices), devices=devices)
-        self.app.playback({"action":"release","entity":"light.wall"})
-        self.assertEqual(self.ha.calls[-1], ("services/led_studio/control",
-            {"source":"light.wall","effect":"Manual"}))
-
-    def test_publish_only_and_no_discovery_loop(self):
+    def test_companion_is_offered_for_color_lights_only(self):
         lights = {d["entity"]: d for d in self.app.lights()}
-        self.assertNotIn("light.shower_dashboard", lights)
-        self.assertEqual(lights["light.wall"]["dashboard"], "light.shower_dashboard")
+        self.assertTrue(lights["light.wall"]["companion"])
+        self.assertTrue(lights["light.new"]["companion"])
+        self.assertNotIn("companion", lights["light.lamp"])
+        self.assertFalse(self.ha.calls)
+
+    def test_duplicate_lights_from_older_companions_are_hidden(self):
+        old = row("shower_dashboard", "rgb")
+        old["attributes"]["led_studio_source"] = "light.wall"
+        self.ha.states.append(old)
+        self.assertNotIn("light.shower_dashboard", {d["entity"] for d in self.app.lights()})
+
+    def test_publish_and_remove(self):
         with self.assertRaises(s.Problem):
             self.app.publish(self.body)
         self.app.preview = False
-        for target in [track("lamp"), track("shower_dashboard"), track(interval=50),
+        for target in [track("lamp"), track("unknown"), track(interval=50),
                        dict(track(), frames=[[]]), dict(track(), entity="govee.1234")]:
             with self.assertRaises(s.Problem):
                 self.app.publish({**self.body, "target": target})
         self.assertFalse(self.ha.calls)
-        self.app.publish(self.body)
-        self.assertEqual(len(self.ha.calls), 1)
-        path, payload = self.ha.calls[0]
+        self.assertEqual(self.app.publish(self.body), {"name": "Rainbow"})
+        (path, payload), = self.ha.calls
         self.assertEqual(path, "services/led_studio/publish_effect")
         self.assertEqual(payload["source"], "light.wall")
         self.assertEqual(cycle.validate(payload["cycle"]), "Studio · Rainbow")
+        self.app.publish({"name": "Rainbow", "remove": True, "target": {"entity": "light.wall"}})
+        self.assertEqual(self.ha.calls[-1], ("services/led_studio/remove_effect",
+                                             {"source": "light.wall", "name": "Studio · Rainbow"}))
 
-    def test_apply_uses_dashboard_for_manual_handoff(self):
+    def test_apply_goes_through_the_companion(self):
         self.app.preview = False
-        self.app.apply({"targets": [{"entity": "light.wall", "level": 0}]})
-        self.assertEqual(self.ha.calls, [("services/light/turn_off",
-                                       {"entity_id": "light.shower_dashboard"})])
+        self.app.apply({"targets": [{"entity": "light.new", "level": 60, "rgb": [10, 20, 30]},
+                                    {"entity": "light.wall", "level": 0}]})
+        self.assertEqual(self.ha.calls, [
+            ("services/led_studio/control",
+             {"source": "light.new", "manual": {"brightness_pct": 60, "rgb_color": [10, 20, 30]}}),
+            ("services/led_studio/control", {"source": "light.wall", "manual": {"power": "off"}})])
 
-    def test_explicit_handoff_is_scoped_to_active_mirror(self):
+    def test_older_companion_plays_with_plain_light_commands(self):
+        self.ha.services = [{"domain": "led_studio", "services": dict.fromkeys(
+            ("control", "describe", "room_frame", "publish_effect", "remove_effect"))}]
+        self.app.preview = False
+        with self.assertRaises(s.Problem):
+            self.app.publish(self.body)
         devices = self.app.targets_for([track()])
-        self.app.preview = False
-        self.app.player = s.Playback(self.ha, *s.compile_tracks(request(track()), devices), devices=devices)
-        with self.assertRaises(s.Problem):
-            self.app.playback({"action": "release", "entity": "light.lamp"})
-        self.app.playback({"action": "release", "entity": "light.wall"})
-        self.assertEqual(self.ha.calls[-1][1], {"entity_id":"light.shower_dashboard","effect":"Manual"})
-        self.app.player.stats["light.wall"]["state"] = "overridden"
-        self.app.playback({"action": "resume", "entity": "light.wall"})
-        self.assertEqual(self.ha.calls[-1][1]["effect"], "Follow room")
-        self.app.playback({"action":"stop"})
-        with self.assertRaises(s.Problem):
-            self.app.playback({"action":"resume","entity":"light.wall"})
+        self.assertFalse(s.Playback(self.ha, *s.compile_tracks(request(track()), devices), devices=devices).managed)
 
-    def test_room_held_then_resumes_current_phase(self):
-        from unittest.mock import patch
-        clock = [0]
-        calls = []
-        def frame(path, data):
-            self.assertEqual(path, "services/led_studio/room_frame?return_response")
-            self.assertNotIn("entity_id", data["params"])
-            calls.append(data["params"]["rgb_color"][0])
-            return {"service_response": {"accepted": len(calls) > 2}}
+    def run_room(self, reply, stop):
+        clock, calls = [0], []
+
+        def ha(path, data):
+            calls.append((path, data))
+            return reply
 
         devices = self.app.targets_for([track()])
         with patch.object(s.time, "monotonic", lambda: clock[0]):
-            player = s.Playback(frame, *s.compile_tracks(request(track()), devices), devices=devices)
-            def advance(dt):
-                clock[0] += dt
-                if len(calls) == 2:
-                    self.assertEqual(player.status()["tracks"][0]["state"], "overridden")
+            player = s.Playback(ha, *s.compile_tracks(request(track()), devices), devices=devices)
+
+            def advance(delay):
+                clock[0] += delay
+                return len(calls) >= stop
+
             player.cancel.wait = advance
             player.worker("light.wall")
-        self.assertEqual(calls[:3], [0, 15, 30])
-        self.assertEqual(player.status()["tracks"][0]["accepted"], len(calls)-2)
+        return player.status(), calls
+
+    def test_room_frames_then_release(self):
+        status, calls = self.run_room({"service_response": {"accepted": True}}, 3)
+        for path, data in calls[:3]:
+            self.assertEqual(path, "services/led_studio/room_frame?return_response")
+            self.assertNotIn("entity_id", data["params"])
+        self.assertEqual([data["params"]["rgb_color"][0] for _, data in calls[:3]], [0, 15, 30])
+        self.assertEqual(calls[3:], [("services/led_studio/room_release", {"source": "light.wall"})])
+        self.assertFalse(status["active"])
+        self.assertEqual(status["tracks"][0]["accepted"], 3)
+
+    def test_unexpected_companion_reply_ends_the_track(self):
+        status, calls = self.run_room({}, 99)
+        self.assertEqual(status["tracks"][0]["state"], "failed")
+        self.assertIn("integration", status["tracks"][0]["last_error"])
+        self.assertEqual(calls[-1][0], "services/led_studio/room_release")
+
+    def test_only_start_and_stop(self):
+        for action in ("release", "resume", None):
+            with self.assertRaises(s.Problem):
+                self.app.playback({"action": action, "entity": "light.wall"})

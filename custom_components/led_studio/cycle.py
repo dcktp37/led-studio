@@ -1,14 +1,16 @@
-"""Time-based, single RGB effect with serialized handoff to room or manual control."""
+"""Time-based, single RGB effect with serialized handoff to and from the room."""
 import asyncio
 import logging
 import math
 from time import monotonic
 
 _LOG = logging.getLogger(__name__)
-FOLLOW = "Follow room"
+ROOM = "Room"
 MANUAL = "Manual"
 PREFIX = "Studio · "
-RULES = {"manual", "power", "next", "always", "15", "30", "60"}
+# Room frames arrive at least every 30 seconds. If the app disappears without
+# releasing the light, its own effect returns after this many seconds.
+LEASE = 65
 
 
 def number(value, low, high):
@@ -35,77 +37,96 @@ def validate(cycle):
 
 
 class Controller:
-    """Only one writer may command this source. Rejoining uses the next live room frame."""
+    """Only one writer may command this source. The room owns it until released."""
 
-    def __init__(self, send, changed, schedule, clock=monotonic):
-        self.send, self.changed, self.schedule, self.clock = send, changed, schedule, clock
+    def __init__(self, send, schedule, clock=monotonic):
+        self.send, self.schedule, self.clock = send, schedule, clock
         self.lock = asyncio.Lock()
-        self.mode = FOLLOW
+        self.mode = MANUAL
+        self.effect = None  # (name, cycle) playing now, or waiting for the room to stop
         self.cancel = None
+        self.lease = None
         self.generation = 0
         self.closed = False
-        self.scene = None
-        self.rule = "manual"
-        self.held_scene = None
-        self.hold_start = None
-        self.held_rule = "manual"
-        self.powered_off = False
 
-    def _hold(self, action, explicit=False):
-        # A deliberate release (e.g. TV sync) stays independent until Follow room.
-        cycled = self.powered_off and action == "turn_on"
-        self.powered_off = action == "turn_off"
-        self._stop(MANUAL)
-        self.held_scene = self.scene
-        self.held_rule = "manual" if explicit else self.rule
-        self.hold_start = self.clock()
-        if cycled and self.held_rule == "power":
-            self.mode = FOLLOW
+    @property
+    def waiting(self):
+        return self.effect[0] if self.mode == ROOM and self.effect else None
 
-    async def outside(self, action):
-        """Yield to an exact source light command observed on the HA bus."""
-        async with self.lock:
-            if not self.closed:
-                self._hold(action)
-                self.changed()
-
-    def remaining(self):
-        if self.mode == MANUAL and self.held_rule.isdecimal() and not self.powered_off:
-            return max(0, math.ceil(int(self.held_rule) * 60 - (self.clock() - self.hold_start)))
-        return None
-
-    def _stop(self, mode):
+    def _stop(self, mode, effect=None):
         self.generation += 1
-        if self.cancel:
-            self.cancel()
-            self.cancel = None
+        for cancel in (self.cancel, self.lease):
+            if cancel:
+                cancel()
+        self.cancel = self.lease = None
         self.mode = mode
+        self.effect = effect
 
     async def close(self):
         self.closed = True
         async with self.lock:
             self._stop(MANUAL)
 
-    async def select(self, mode, context, *, cycle=None, manual=None):
+    async def outside(self):
+        """Yield to an exact source light command observed on the HA bus."""
         async with self.lock:
             if self.closed:
                 return
-            self._stop(MANUAL)
-            self.held_rule = "manual"
+            if self.mode == ROOM:
+                self.effect = None
+            else:
+                self._stop(MANUAL)
+
+    async def manual(self, action, params, context):
+        """Stop the light's own effect, then send one command."""
+        async with self.lock:
+            if self.closed:
+                return
+            if self.mode == ROOM:
+                self.effect = None
+            else:
+                self._stop(MANUAL)
+            if action:
+                await self.send(action, params, context)
+
+    async def play(self, name, cycle, context):
+        """Start a saved effect. During a room animation it waits for the room to stop."""
+        async with self.lock:
+            if self.closed:
+                return
+            if self.mode == ROOM:
+                self.effect = (name, cycle)
+            else:
+                await self._play(name, cycle, context)
+
+    async def update(self, name, cycle):
+        """Use a newly saved version of an effect that is already in use."""
+        async with self.lock:
+            if self.closed or not self.effect or self.effect[0] != name:
+                return
+            if self.mode == ROOM:
+                self.effect = (name, cycle)
+                return
             try:
-                if cycle is not None:
-                    started = self.clock()
-                    await self._step(self.generation, cycle, started, context)
-                elif manual is not None:
-                    action, params = manual
-                    await self.send(action, params, context)
-                if mode == MANUAL:
-                    self._hold(manual[0] if manual else None, explicit=manual is None)
+                await self._play(name, cycle, None)
+            except Exception:  # The effect is saved even if the light didn't respond.
+                _LOG.exception("LED Studio could not restart an updated effect")
+
+    async def forget(self, name):
+        async with self.lock:
+            if self.effect and self.effect[0] == name:
+                if self.mode == ROOM:
+                    self.effect = None
                 else:
-                    self.mode = mode
-                    self.powered_off = False
-            finally:
-                self.changed()
+                    self._stop(MANUAL)
+
+    async def _play(self, name, cycle, context):
+        self._stop(name, (name, cycle))
+        try:
+            await self._step(self.generation, cycle, self.clock(), context)
+        except Exception:
+            self._stop(MANUAL)
+            raise
 
     async def _step(self, generation, cycle, started, context):
         interval = cycle["interval_ms"] / 1000
@@ -123,25 +144,49 @@ class Controller:
                     await self._step(generation, cycle, started, context)
                 except Exception:
                     self._stop(MANUAL)
-                    self.changed()
-                    _LOG.exception("LED Studio stopped a dashboard effect after an output error")
+                    _LOG.exception("LED Studio stopped a light effect after an output error")
 
         # Skip missed intervals instead of replaying queued colors after a slow call.
         elapsed = self.clock() - started
         delay = interval * (math.floor(elapsed / interval) + 1) - elapsed
         self.cancel = self.schedule(delay, tick)
 
-    async def room(self, params, context, *, scene="draft", rule="manual"):
+    async def room(self, params, context):
+        """Take the light for the room, remembering an effect that was playing."""
         async with self.lock:
             if self.closed:
                 return False
-            self.scene, self.rule = scene, rule
-            if self.mode == MANUAL and not self.powered_off:
-                if (self.remaining() == 0 or self.held_rule == "always" or
-                        (self.held_rule == "next" and self.held_scene != scene)):
-                    self.mode = FOLLOW
-                    self.changed()
-            if self.mode != FOLLOW:
-                return False
+            if self.mode != ROOM:
+                self._stop(ROOM, self.effect)
+            self._renew()
             await self.send("turn_on", params, context)
             return True
+
+    def _renew(self):
+        if self.lease:
+            self.lease()
+        generation = self.generation
+
+        async def expire(_now):
+            async with self.lock:
+                if self.closed or generation != self.generation or self.lease is not lease:
+                    return
+                self.lease = None
+                try:
+                    await self._release()
+                except Exception:
+                    _LOG.exception("LED Studio could not resume a light effect")
+
+        self.lease = lease = self.schedule(LEASE, expire)
+
+    async def release(self):
+        """The room stopped. Return to the light's own effect, if it had one."""
+        async with self.lock:
+            if not self.closed and self.mode == ROOM:
+                await self._release()
+
+    async def _release(self):
+        effect = self.effect
+        self._stop(MANUAL)
+        if effect:
+            await self._play(*effect, None)

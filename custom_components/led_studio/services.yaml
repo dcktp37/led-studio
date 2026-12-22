@@ -1,6 +1,6 @@
 publish_effect:
   name: Publish an effect
-  description: Add or update a sampled LED Studio effect without starting playback.
+  description: Add or update a saved effect. It only changes the light if that effect is already on.
   fields:
     source:
       required: true
@@ -13,7 +13,7 @@ publish_effect:
         object:
 room_frame:
   name: Send a room frame
-  description: Send a sampled color only when the dashboard control follows the room.
+  description: Send one color while the room plays. The light's own effect waits until the room is released.
   fields:
     source:
       required: true
@@ -24,8 +24,17 @@ room_frame:
       required: true
       selector:
         object:
+room_release:
+  name: Release a light from the room
+  description: The room stopped. Return to the effect the light was playing before.
+  fields:
+    source:
+      required: true
+      selector:
+        entity:
+          domain: light
 remove_effect:
-  name: Remove a dashboard effect
+  name: Remove an effect
   description: Remove a Studio effect from one original light by its displayed name.
   fields:
     source:
@@ -49,7 +58,7 @@ describe:
           domain: light
 control:
   name: Control a light
-  description: Select a Studio effect, change the room rejoin override, or send a manual change. Use one action per call.
+  description: Turn on a saved effect, or send a manual change. Choose Manual to stop the effect. Use one action per call.
   fields:
     source:
       required: true
@@ -57,14 +66,9 @@ control:
         entity:
           domain: light
     effect:
-      example: "Follow room"
+      example: "Studio · Rainbow"
       selector:
         text:
-    rejoin:
-      example: "15"
-      selector:
-        select:
-          options: ["inherit", "manual", "power", "next", "always", "15", "30", "60"]
     manual:
       selector:
         object:

@@ -53,7 +53,7 @@ if(start.some(p=>p[0]!==x&&Math.abs(p[0]-rx)<.045||p[1]!==y&&Math.abs(p[1]-ry)<.
 l.path=start.map(([a,b])=>[a===x?rx:a,b===y?ry:b])}
 function transformLight(i){
 const l=state.lights[i],strip=l.path.length>1
-modal('Layout · '+label(l),'<p>Placement and color mapping apply to this scene. The device profile is shared.</p>'+(strip?'<div class="chooser"><button class="secondary full" id="turn">Rotate 90°</button><button class="secondary full" id="mirror">Mirror</button></div><div class="chooser" style="margin-top:10px"><button class="secondary full" id="shrink">Smaller</button><button class="secondary full" id="grow">Larger</button></div><label class="field" for="flow">Color mapping</label><select id="flow"><option value="room">Use shared palette</option><option value="strip" '+(l.lengthMode?'selected':'')+'>Stretch palette along device</option></select>':'')+'<div class="actions"><button class="secondary" id="mappingOptions">Scene gradient</button><button class="primary" onclick="closeModal()">Done</button></div>')
+modal('Layout · '+label(l),'<p>Placement and color mapping apply to this design. The device settings are shared.</p>'+(strip?'<div class="chooser"><button class="secondary full" id="turn">Rotate 90°</button><button class="secondary full" id="mirror">Mirror</button></div><div class="chooser" style="margin-top:10px"><button class="secondary full" id="shrink">Smaller</button><button class="secondary full" id="grow">Larger</button></div><label class="field" for="flow">Color mapping</label><select id="flow"><option value="room">Use shared palette</option><option value="strip" '+(l.lengthMode?'selected':'')+'>Stretch palette along device</option></select>':'')+'<div class="actions"><button class="secondary" id="mappingOptions">Gradient direction</button><button class="primary" onclick="closeModal()">Done</button></div>')
 $('mappingOptions').onclick=arrange
 if(!strip)return
 for(let k of ['turn','mirror','shrink','grow'])$(k).onclick=()=>adjustLight(i,k)
@@ -115,7 +115,7 @@ function scanInventory(){
     // Keep an unmatched Govee HA path available by explicit choice. It
     // can still report "on" long after a wall switch cuts the power.
     const missingLan=(device.lanKey||device.lanCandidates||modelCode(device)&&device.source!=='Bluetooth')&&!actualSegments(device)
-    if(device.available&&(device.source||device.dashboard===device.entity)&&!missingLan&&!siblingController(device)){
+    if(device.available&&(device.source||device.companion)&&!missingLan&&!siblingController(device)){
       entries.push({device,saved})
     }else manual.push(device)
   }
@@ -140,7 +140,7 @@ function scanAction(i,placeAfter=false){
   modal('Is this the same light?',
     '<p>Saved device<br><b>'+esc(p.name)+'</b><br>'+esc(bindings[review])+'</p>'+
     '<p>LAN controller<br><b>'+esc(device.name)+'</b><br>'+esc(lan.name)+' · '+esc(lan.ip)+'</p>'+
-    '<p>Check the controller in Govee Home. Use LAN keeps your layout and switches this device to direct control across scenes. If these are different lights, add the controller separately.</p>'+
+    '<p>Check the controller in Govee Home. Use LAN keeps your layout and switches this device to direct control everywhere it is used. If these are different lights, add the controller separately.</p>'+
     '<button class="primary full" id="pairLan">Use LAN</button><button class="secondary full" id="separateLan">Add separately</button>')
   $('separateLan').onclick=add
   $('pairLan').onclick=()=>{
@@ -238,7 +238,7 @@ function savedPanel(entries){
     }else other.push(d)
   }
   return (outside.length?'<details id="outsideScan"><summary>Saved outside this scan · '+outside.length+'</summary>'+
-    '<small>These profiles remain in your scenes. Check power and refresh to find a missing controller.</small>'+outside.join('')+'</details>':'')+
+    '<small>These lights stay in your saved designs. Check power and refresh to find a missing controller.</small>'+outside.join('')+'</details>':'')+
     (other.length?'<h2>Saved Home Assistant and virtual lights</h2><div class="deviceGrid" id="savedCards">'+other.map(savedCard).join('')+'</div>':'')
 }
 function manager(){
@@ -284,10 +284,11 @@ modal(fresh?'Virtual device':'Configure device',`<form id="profile">
 <small>${esc(bindings[id]?setupSummary(id):d.model)}</small>
 <label for="nickname" class="field">Device name</label><input type="text" id="nickname" value="${esc(p.name)}" required maxlength="48" placeholder="TV backlight">
 <div class="mapView" id="deviceMap"></div>
-${recognized?'<p id="autoNote">'+(localKey(active)?'Direct LAN. Apply frame sends one color. Use Animate zones for experimental DreamView.':p.zoneLinks?'Each zone is linked to a separate light.':'One color output. The preview blends the samples across this fixture.')+'</p>':''}
-${home?.dashboard?ruleSelect('deviceRule','Rejoin room after manual control',p.rejoin,'Inherit scene or global default'):''}
+${recognized?'<p id="autoNote">'+(localKey(active)?'Controlled directly over Govee LAN.':p.zoneLinks?'Each zone is linked to a separate light.':'One color output. The preview blends the samples across this fixture.')+'</p>':''}
+<div id="zoneStream" hidden><label class="otherModes"><input type="checkbox" id="animateZones" ${p.animateZones?'checked':''}>Animate zones (experimental)</label>
+<small>Streams a color to each zone while playing. If this light flickers or ignores it, turn this off to send one color to the whole light.</small></div>
 <details id="advanced"  ${recognized?'':'open'}><summary>Advanced settings</summary>
-<small>${esc(routeName(routed(id))||'Virtual')} · Shared across scenes</small>
+<small>${esc(routeName(routed(id))||'Virtual')} · Shared by every design</small>
 <label for="source" class="field">Control path</label><select id="source">${opts(choices,active)}</select>
 <small id="routeHint"></small>
 <div class="line shapeHeading"><b>Fixture shape</b><small id="modelHint"></small></div>
@@ -337,10 +338,12 @@ $('source').onchange=()=>{
 function read(){
 let kind=$('kind').value,mode=$('cap').value
 return {kind,name:$('nickname').value.trim(),mode,leds:kind==='point'||kind==='wall'?null:+$('countL').value||null,zones:kind==='point'||mode!=='rgb'?1:kind==='wall'?3:+$('zones').value||1,corner:kind==='tv4'?+$('corner').value:0,flip:$('flip').checked}}
+const canStream=a=>localKey($('source').value)&&a.mode==='rgb'&&a.zones>=2&&a.zones<=64
 function refresh(){
 let a=read(),hidden=a.kind==='point'
 $('routeHint').textContent=localKey($('source').value)?'Direct LAN only. No automatic fallback.':bindings[id]&&d.mode==='rgb'?(matching.length?'Choose a local light only if you can confirm its identity.':'No matching LAN controller available.'):''
 $('error').textContent=''
+$('zoneStream').hidden=!canStream(a)
 const wall=a.kind==='wall'
 for(const button of buttons)button.setAttribute('aria-pressed',button.dataset.shape===a.kind)
 $('counts').hidden=hidden;$('dimensions').hidden=wall
@@ -370,8 +373,7 @@ if(localKey(source)){
   if(!localOnly)a.lan=source
 }
 if(bindings[id]){
-  if(home?.dashboard&&$('deviceRule').value)a.rejoin=$('deviceRule').value
-  else if(!home?.dashboard&&p.rejoin)a.rejoin=p.rejoin
+  if(canStream(a)&&$('animateZones').checked)a.animateZones=true
   const sku=modelCode(lookup(source))||modelCode(home)||p.sku
   if(sku)a.sku=sku
   else if(p.suggestedSku&&a.kind===p.kind)a.suggestedSku=p.suggestedSku
@@ -387,6 +389,6 @@ if(fresh)id=addModel(a.kind==='point'?a.mode==='white'?2:1:0)
 profiles[id]=a;routes[id]=localKey(source)?'Govee LAN':source;useProfile(id,a);selected=id;activeBend=null
 let ok=true
 try{workspaceStore.setItem('ledExtras',JSON.stringify(data.slice(legacyCount).map(d=>d.template)));workspaceStore.setItem('deviceProfilesV1',JSON.stringify(profiles));workspaceStore.setItem('ledPathsV1',JSON.stringify(routes))}catch{ok=false}
-closeModal();render();storeLayout();flushWorkspace();toast(ok?(fresh?'Created device. Choose Add to layout to place it.':'Device updated across scenes'):'Storage unavailable. Device updated for this session.')
+closeModal();render();storeLayout();flushWorkspace();toast(ok?(fresh?'Created device. Choose Add to layout to place it.':'Device updated'):'Storage unavailable. Device updated for this session.')
 }
 }

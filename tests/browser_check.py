@@ -47,7 +47,10 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.locator(".haLight").filter(has_text='light.wall').locator("input").check()
     page.click("#addSelected")
     page.wait_for_selector("#saved:has-text('1 linked here')")
-    assert page.is_hidden("#stream") and not ha.calls
+    page.click("#stream:has-text('Preview only')")
+    page.wait_for_selector("#modal:has-text('preview_only')")
+    page.click("#modal .icon")
+    assert not ha.calls
     page.click("#inspector .shapeAction")
     page.click('[data-shape="wall"]')
     page.wait_for_selector('#outputFields')
@@ -80,7 +83,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
             assert metrics['rowGap']>=0, (width,metrics)
     assert page.locator("#bar .stop").count()==7
     assert page.locator("#paletteHint").is_visible()
-    assert page.locator("#brightness label").inner_text()=="Scene brightness"
+    assert page.locator("#brightness label").inner_text()=="Brightness"
     page.locator("#bar .stop").nth(3).tap()
     page.wait_for_selector("#modal:has-text('Color 4 of 7')")
     assert '50%' in page.inner_text('#modal')
@@ -127,64 +130,81 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     assert [page.input_value(f'[data-zone="{i}"]') for i in range(3)] == [
         "light.fixture_8_segment_%03d" % i for i in range(3)]
     page.click("#profile .primary")
-    page.click("#applyNow")
-    page.click("#sendNow")
-    page.wait_for_selector("#modal:has-text('3 of 3')")
-    assert len(ha.calls)==3
-    assert len({tuple(p['rgb_color']) for _,p in ha.calls})==3
-    assert all(p['entity_id']!='light.fixture_8' for _,p in ha.calls)
+    # One button plays the whole room. Nothing to configure first.
+    page.click("#stream:has-text('Play room')")
+    page.wait_for_selector("#playStatus")
+    page.wait_for_function("running.tracks.every(t=>t.accepted>0)")
+    assert {p['entity_id'] for _,p in ha.calls} == {'light.'+name for name in segments}
+    assert len({tuple(p['rgb_color']) for _,p in ha.calls[:3]})==3
+    page.click("#stopStream")
+    page.wait_for_selector("#playStatus",state="hidden")
     ha.calls.clear()
-    page.click("#modal .icon")
-    page.click("#stream")
-    assert page.locator("#rateList select").count()==3
-    assert page.is_disabled("#playNow")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.close()
     ha.models, ha.states = original_models, original_states
-    # An opt-in dashboard light publishes a cycle without starting playback.
-    dashboard = row("wall_dashboard", "rgb")
-    dashboard["attributes"]["led_studio_source"] = "light.wall"
-    ha.states.append(dashboard)
-    http.studio = s.Studio(path / 'dashboard',ha)
+    # A light effect is saved to one light without starting playback or
+    # touching the room that was open before.
+    http.studio = s.Studio(path / 'effect',ha)
     http.studio.preview = False
     page = browser.new_page(viewport={"width":390,"height":844}, has_touch=True, is_mobile=True)
     page.set_default_timeout(5000)
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto("http://127.0.0.1:%d/" % http.server_port)
+    page.wait_for_selector("#saved:has-text('0 linked here')")
+    page.click("#modeSwitch button:text('Light effect')")
+    assert page.get_attribute("#modeSwitch button.active","aria-pressed")=="true"
+    page.wait_for_selector("#introTitle:has-text('Choose a light')")
     page.click("#linkFirst")
     page.click("#manualPicker")
-    page.fill("#findLight", "light.wall")
-    assert page.locator(".haLight").count()==1
-    page.check("#rows input")
+    # Choosing a second light replaces the first.
+    page.locator(".haLight").filter(has_text="light.fixture_9").locator("input").check()
+    page.locator(".haLight").filter(has_text="light.wall").locator("input").check()
+    assert page.locator(".haLight input:checked").count()==1
     page.click("#addSelected")
-    page.click("#stream")
-    page.click("#dashboardEffects summary")
-    assert page.is_disabled("#publishEffect")
-    page.locator("#rateList select").select_option("1000")
-    page.fill("#effectTitle","Shower rainbow")
-    page.click("#publishEffect")
-    page.wait_for_selector("#publishStatus:has-text('light.wall_dashboard'):has-text('Saved')")
+    assert page.locator("#members .member").count()==1
+    page.wait_for_selector("#stream:has-text('Try on light')")
+    page.wait_for_selector("#modeHint.problem:has-text('Install or update')")
+    page.wait_for_function("!dirty && !saving")
+    ha.services = [{"domain":"led_studio","services":dict.fromkeys(
+        ["publish_effect","remove_effect","control","room_frame","room_release"],{})}]
+    page.reload()
+    page.wait_for_selector("#modeHint:not(.problem):has-text('one light')")
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    page.click("#toolbar .primary")
+    page.fill("#name","Shower rainbow")
+    page.click("#saveForm .primary")
+    page.wait_for_selector("#toast:has-text('Saved to Fixture & <wall>')")
     assert len(ha.calls)==1 and ha.calls[0][0]=="services/led_studio/publish_effect"
+    assert ha.calls[0][1]["source"]=="light.wall"
     assert len(ha.calls[0][1]["cycle"]["frames"])==256
     assert not http.studio.playback_status()["active"]
+    assert page.inner_text("#room")=="Shower rainbow"
+    # Save again updates it without a dialog. Rename moves it on the light.
+    page.locator("#level").fill("35")
+    page.click("#toolbar .primary")
+    page.wait_for_function("!publishing")
+    assert not page.is_visible("#modal")
+    assert len(ha.calls)==2 and ha.calls[1][1]["cycle"]["level"]==35
+    page.click('[aria-label="Rename or save as new"]')
+    page.fill("#name","Shower glow")
+    page.click("#saveForm .primary")
+    page.wait_for_function("!publishing")
+    assert [c[0].split("/")[-1] for c in ha.calls[2:]]==["publish_effect","remove_effect"]
+    assert ha.calls[-1][1]=={"source":"light.wall","name":"Studio · Shower rainbow"}
+    page.wait_for_function("!dirty && !saving")
+    page.reload()
+    page.wait_for_selector("#room:has-text('Shower glow')")
+    page.click("#modeSwitch button:text('Room')")
+    assert page.locator("#members .member").count()==0
+    page.click("nav button:text('Saved')")
+    page.wait_for_selector("#other:has-text('Saved to light')")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-    page.click("#modal .icon")
-    page.click("#toolbar .primary")
-    assert page.input_value("#scope") == "scene"
-    page.fill("#name", "Shower automatic")
-    page.click(".dashboardSettings summary")
-    page.select_option("#sceneRule","30")
-    page.click("#saveForm .primary")
-    page.wait_for_selector("#toast:has-text('1 dashboard effect')")
-    assert len(ha.calls)==2 and ha.calls[-1][1]["cycle"]["name"]=="Shower automatic"
-    assert page.evaluate("roomRule(state.lights[0])")=="30"
-    page.click("#toolbar .primary")
-    page.select_option("#scope","none")
-    page.click("#saveForm .primary")
-    page.wait_for_selector("#toast:has-text('app storage')")
-    assert len(ha.calls)==2
+    page.click("#other button:text('Delete')")
+    page.click("#delete")
+    page.wait_for_selector("#other:has-text('No saved effects yet')")
+    assert ha.calls[-1][1]=={"source":"light.wall","name":"Studio · Shower glow"}
     ha.calls.clear()
-    ha.states.pop()
+    del ha.services
     page.close()
     # Upgrade an auto-saved sample room. No manual clearing should be needed.
     other=path / 'upgrade'
@@ -215,25 +235,19 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     assert page.locator("#members .member").count()==1
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     page.click("#toolbar .primary")
-    page.fill("#name","Test scene")
+    page.fill("#name","Test room")
     page.click("#saveForm .primary")
-    page.wait_for_selector("#toast:has-text('Scene saved')")
+    page.wait_for_selector("#toast:has-text('Room saved')")
     page.reload()
     page.wait_for_selector("#saved:has-text('31 manual')")
     page.wait_for_selector("#members:has-text('Fixture & <wall>')")
     assert not ha.calls
-    page.click("#applyNow")
-    page.click("#sendNow")
-    page.wait_for_selector("#modal:has-text('1 of 1')")
-    assert len(ha.calls)==1 and ha.calls[0][1]["entity_id"]=="light.wall"
-    page.click("#modal .secondary")
-    page.wait_for_selector("#logLines:has-text('service_accepted')")
-    page.click("#modal .icon")
     page.click("#stream")
-    assert page.is_disabled("#playNow")
-    page.locator("#rateList select").select_option("500")
-    page.click("#playNow")
     page.wait_for_selector("#playStatus")
+    page.wait_for_function("running.tracks[0].accepted>0")
+    assert ha.calls[0][1]["entity_id"]=="light.wall"
+    page.click("#haLog")
+    page.wait_for_selector("#logLines:has-text('playback_sample')")
     page.close()
     previous = len(ha.calls)
     time.sleep(1.25)
@@ -250,8 +264,8 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.wait_for_selector("#playStatus",state="hidden")
     assert not http.studio.playback_status()["active"]
     page.wait_for_selector("#lastRun:has-text('accepted by HA')")
-    page.click("nav button:text('Scenes')")
-    page.wait_for_selector("#other:has-text('Test scene')")
+    page.click("nav button:text('Saved')")
+    page.wait_for_selector("#other:has-text('Test room')")
     from test_govee import KEY, LIGHT
     ha.models = original_models + [
         ["light.wall", "H7075", "", "wall", [["goveelife","AA:BB:CC:DD:EE:FF:01:02"]], ""],
@@ -276,17 +290,19 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.wait_for_function("!dirty && !saving")
         page.reload()
         page.wait_for_function("typeof lanLights !== 'undefined' && lanLights.length === 1")
-        page.click("#applyNow")
-        page.wait_for_selector("#review:has-text('H7075')")
-        send.assert_not_called()
-        page.click("#sendNow")
-        page.wait_for_selector("#modal:has-text('sent via Govee LAN')")
-        assert send.call_count == 3
-        page.click("#modal .icon")
+        # One color for the whole light unless zone streaming was turned on.
         page.click("#stream")
-        assert page.is_disabled("#playNow")
-        page.locator("#rateList select").select_option("200")
-        page.click("#playNow")
+        page.wait_for_function("running.active && running.tracks[0].accepted>0")
+        assert page.evaluate("running.tracks[0].entity")==KEY
+        assert send.call_count >= 3
+        page.click("#stopStream")
+        page.wait_for_selector("#playStatus",state="hidden")
+        assert not any('razer' in str(c.args) for c in send.call_args_list)
+        page.locator("#members .grip").click()
+        page.click("#inspector .shapeAction")
+        page.check("#animateZones")
+        page.click("#profile .primary")
+        page.click("#stream")
         page.wait_for_selector("#playStatus")
         page.click("#playing")
         page.wait_for_selector("#playStats:has-text('DreamView')")
@@ -329,10 +345,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.wait_for_selector(".discoveryBar:has-text('4 found')")
         page.wait_for_function("!dirty && !saving")
         page.click("nav button:text('Studio')")
-        page.click("#stream")
-        assert "Home Assistant · light.strip" in page.inner_text("#rateList")
-        assert "H61E0" in page.inner_text(".reviewRoute")
-        page.click("#modal .icon")
+        assert "light.strip" in page.evaluate("outputLinks().map(t=>t.entity)")
         page.click("nav button:text('Devices')")
         page.click("#scanLan")
         page.wait_for_selector(".discoveryBar:has-text('4 found')")
@@ -391,19 +404,18 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         assert page.evaluate("state.lights.at(-1).kind==='tv4'")
         assert not ha.calls
         send.assert_not_called()
+        # One light left the network. The rest of the room still plays.
         page.click("#stream")
-        target=page.locator(".rateRow").filter(has_text="H61E0")
-        assert 'Govee LAN' in target.inner_text()
-        target.locator('select').select_option('500')
-        page.click("#playNow")
+        page.wait_for_selector("#toast:has-text('Playing on 3 lights · 1 skipped')")
         page.wait_for_selector("#playing:has-text('sent over LAN')")
         page.click("#stopStream")
         page.wait_for_selector("#lastRun:has-text('sent over LAN')")
         page.click("#lastRun")
         assert "Govee LAN" in page.inner_text("#playStats")
         assert page.is_hidden("#stopDetails")
-        assert not ha.calls and send.call_count>=3
-        assert all(c.args[0]=="10.0.0.1" for c in send.call_args_list)
+        assert {c.args[0] for c in send.call_args_list}=={"10.0.0.1","10.0.0.2","10.0.0.3"}
+        assert "Front fixture · unavailable" in page.inner_text("#playStats")
+        assert not ha.calls
     # One scan across local controllers and paired HA lights. Only unscanned
     # entities belong in the fallback picker, including unavailable devices.
     ha = FakeCore()
@@ -455,14 +467,14 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
       const make=(name,modes,extra={})=>({entity_id:'light.'+name,state:'on',
         attributes:{friendly_name:name,supported_color_modes:modes,brightness:150,...extra}})
       const lights=[make('bathroom',['rgb','color_temp'],{effect_list:['Relax'],color_temp_kelvin:2900}),
-        make('tv',['hs']),make('switch',['onoff']),make('mirror',['rgb'],{led_studio_source:'light.bathroom'})]
+        make('tv',['hs']),make('switch',['onoff'])]
       window.events=[]
       const ha=window.testHA={states:Object.fromEntries(lights.map(s=>[s.entity_id,s])),
         callWS:async msg=>{
           const data=msg.service_data
           if(msg.service==='control')window.events.push(data)
           return {response:{effects:data.source==='light.tv'?[]:['Studio · Rainbow'],
-            mode:data.effect||'Manual', rejoin:data.rejoin||'inherit'}}
+            mode:data.effect||'Manual'}}
         }}
       card.setConfig({})
       card.hass=ha
@@ -483,19 +495,16 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.select_option('#effect',label='Studio · Rainbow')
     page.evaluate("window.finishPoll()")
     assert page.evaluate("card.info.mode==='Studio · Rainbow'")
-    page.click('led-studio-card summary')
-    page.select_option('#rule',value='30')
     page.select_option('#effect',label='Relax')
     page.click('#power')
     assert page.evaluate('window.events')==[
         {'source':'light.bathroom','effect':'Studio · Rainbow'},
-        {'source':'light.bathroom','rejoin':'30'},
         {'source':'light.bathroom','manual':{'effect':'Relax'}},
         {'source':'light.bathroom','manual':{'power':'off'}}]
     page.select_option('#source',value='light.tv')
     page.wait_for_function("card.info?.effects.length===0")
     assert page.is_hidden('#whiteRow')
-    assert page.locator('#effect option').count()==2
+    assert page.locator('#effect option').count()==1
     page.evaluate("card.setConfig({entity:'light.bathroom'})")
     page.wait_for_function("card.info?.effects.length===1")
     assert page.is_hidden('#source')
@@ -504,4 +513,4 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     browser.close()
     http.shutdown()
     http.server_close()
-    print("Passed fresh and upgraded mobile layouts, color filtering, switch exclusion, discovery, linking, save, reload, frame apply, logs, background playback after closing tab, reconnect, stop and scenes")
+    print("Passed fresh and upgraded mobile layouts, color filtering, switch exclusion, discovery, linking, save, reload, logs, background playback after closing tab, reconnect, stop, light effects and saved rooms")

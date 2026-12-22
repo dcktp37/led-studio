@@ -8,7 +8,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 
 from . import DOMAIN, compatible
-from .cycle import Controller, FOLLOW, MANUAL, RULES, number, rgb, validate
+from .cycle import Controller, MANUAL, number, rgb, validate
 
 
 class LightPlayer:
@@ -17,15 +17,12 @@ class LightPlayer:
         self.source = source
         self.effects = {}
         self.loaded = False
-        self.override = None
-        self.room_rule = "manual"
         self.migrated = False
-        self.listeners = set()
         self.sent_contexts = deque(maxlen=64)
         self.publishing = asyncio.Lock()
         self.store = Store(hass, 1, f"{DOMAIN}.source.{source}")
         self.controller = Controller(
-            self._send, self.refresh, lambda delay, fn: async_call_later(hass, delay, fn))
+            self._send, lambda delay, fn: async_call_later(hass, delay, fn))
 
     @property
     def available(self):
@@ -35,8 +32,6 @@ class LightPlayer:
     async def load(self, legacy_id=None):
         data = await self.store.async_load() or {}
         self.effects = data.get("effects", {})
-        self.override = data.get("override")
-        self.controller.rule = self.override or self.room_rule
         self.migrated = data.get("migrated", False)
         if legacy_id:
             await self.import_legacy(legacy_id)
@@ -48,34 +43,20 @@ class LightPlayer:
                 return
             old = await Store(self.hass, 1, f"{DOMAIN}.{entry_id}").async_load() or {}
             merged = {**old, **self.effects}
-            await self.store.async_save({"effects": merged, "override": self.override, "migrated": True})
+            await self.store.async_save({"effects": merged, "migrated": True})
             self.effects = merged
             self.migrated = True
 
     async def save(self, effects):
-        await self.store.async_save({"effects": effects, "override": self.override, "migrated": self.migrated})
-
-    def refresh(self):
-        for listener in tuple(self.listeners):
-            listener()
+        await self.store.async_save({"effects": effects, "migrated": self.migrated})
 
     def status(self):
         return {"effects": sorted(self.effects), "mode": self.controller.mode,
-                "remaining": self.controller.remaining(), "rejoin": self.override or "inherit"}
+                "waiting": self.controller.waiting}
 
     async def control(self, data, context):
-        if len(set(data) & {"effect", "manual", "rejoin"}) != 1:
+        if len(set(data) & {"effect", "manual"}) != 1:
             raise ServiceValidationError("Choose one action")
-        if "rejoin" in data:
-            rule = data["rejoin"]
-            if rule not in RULES and rule != "inherit":
-                raise ServiceValidationError("Unknown rejoin rule")
-            async with self.publishing:
-                override = None if rule == "inherit" else rule
-                await self.store.async_save({"effects": self.effects, "override": override, "migrated": self.migrated})
-                self.override = override
-                self.controller.rule = override or self.room_rule
-            return
         if "manual" in data:
             params = dict(data["manual"])
             state = self.hass.states.get(self.source)
@@ -97,13 +78,13 @@ class LightPlayer:
                             or not number(params["color_temp_kelvin"], attrs.get("min_color_temp_kelvin") or 1000,
                                           attrs.get("max_color_temp_kelvin") or 20000)))):
                     raise ServiceValidationError("Unsupported light command")
-            await self.controller.select(MANUAL, context, manual=(action, params))
+            await self.controller.manual(action, params, context)
             return
         name = data["effect"]
-        if name in (MANUAL, FOLLOW):
-            await self.controller.select(name, context)
+        if name == MANUAL:
+            await self.controller.manual(None, None, context)
         elif name in self.effects:
-            await self.controller.select(name, context, cycle=self.effects[name])
+            await self.controller.play(name, self.effects[name], context)
         else:
             raise ServiceValidationError("Unknown Studio effect")
 
@@ -124,26 +105,23 @@ class LightPlayer:
             raise ServiceValidationError(str(exc)) from exc
         async with self.publishing:
             if len(self.effects) >= 32 and name not in self.effects:
-                raise ServiceValidationError("Dashboard light already has 32 effects")
+                raise ServiceValidationError("This light already has 32 effects")
             updated = {**self.effects, name: cycle}
             await self.save(updated)
             self.effects = updated
-            self.refresh()
+        await self.controller.update(name, cycle)
 
     async def room_frame(self, params, context):
         params = dict(params)
-        rule = params.pop("rejoin", "manual")
-        scene = params.pop("scene", "draft")
-        if (not isinstance(rule, str) or rule not in RULES
-                or not isinstance(scene, str) or not 1 <= len(scene) <= 80
-                or set(params) - {"rgb_color", "brightness_pct", "transition"}
+        for field in ("rejoin", "scene"):  # Sent by app versions before 0.4.
+            params.pop(field, None)
+        if (set(params) - {"rgb_color", "brightness_pct", "transition"}
                 or not rgb(params.get("rgb_color"))
                 or not number(params.get("brightness_pct"), 1, 100)
                 or type(params.get("transition", 0)) not in (int, float)
                 or not 0 <= params.get("transition", 0) <= 5):
             raise ServiceValidationError("Invalid room frame")
-        self.room_rule = rule
-        return await self.controller.room(params, context, scene=scene, rule=self.override or rule)
+        return await self.controller.room(params, context)
 
     async def forget(self, name):
         async with self.publishing:
@@ -153,6 +131,4 @@ class LightPlayer:
             del updated[name]
             await self.save(updated)
             self.effects = updated
-            if self.controller.mode == name:
-                await self.controller.select(MANUAL, None)
-            self.refresh()
+        await self.controller.forget(name)

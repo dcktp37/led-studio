@@ -2,7 +2,6 @@
 const tag = 'led-studio-card'
 const modes = new Set(['rgb', 'rgbw', 'rgbww', 'hs', 'xy'])
 const eligible = s => s?.entity_id.startsWith('light.') &&
-  !('led_studio_source' in s.attributes) &&
   s.attributes.supported_color_modes?.some(mode => modes.has(mode))
 const option = (value, title) => new Option(title, value)
 const title = s => s.attributes.friendly_name || s.entity_id
@@ -48,8 +47,6 @@ class StudioCard extends HTMLElement {
       #status{display:block;margin-top:3px;overflow-wrap:anywhere}
       #effect{font-weight:550}
       #error{color:var(--error-color,#e55);overflow-wrap:anywhere}
-      summary{cursor:pointer;color:var(--ink);line-height:36px}
-      details label{display:grid;gap:5px;margin-top:6px}
       [hidden]{display:none!important}
     </style>
     <ha-card>
@@ -62,14 +59,6 @@ class StudioCard extends HTMLElement {
           <output id="level"></output></div>
         <label id="whiteRow">White<input id="white" aria-label="Color temperature" type="range" step="1"><output id="kelvin"></output></label>
         <label>Effect<select id="effect" aria-label="Effect"></select></label>
-        <details><summary>When I change this light</summary>
-          <label>Rejoin room<select id="rule">
-            <option value="inherit">Use Studio rules</option><option value="manual">When I choose Follow room</option>
-            <option value="15">After 15 minutes</option><option value="30">After 30 minutes</option>
-            <option value="60">After 1 hour</option><option value="power">After off, then on</option>
-            <option value="next">When the scene changes</option><option value="always">On the next frame</option>
-          </select></label><small>Overrides Studio rules for future changes to this light. Selecting Manual holds until you choose Follow room.</small>
-        </details>
       </fieldset>
       <small id="error" role="alert"></small>
     </ha-card>`
@@ -83,7 +72,6 @@ class StudioCard extends HTMLElement {
     el('white').oninput = e => el('kelvin').textContent=e.target.value+' K'
     el('white').onchange = e => manual({color_temp_kelvin:+e.target.value})
     el('color').onchange = e => manual({rgb_color:e.target.value.slice(1).match(/../g).map(v=>parseInt(v,16))})
-    el('rule').onchange = e => this.request({rejoin:e.target.value})
     el('effect').onchange = e => {
       const [type,name] = JSON.parse(e.target.value)
       if (type==='native') manual({effect:name})
@@ -161,27 +149,26 @@ class StudioCard extends HTMLElement {
     else this.renderEffects()
   }
   renderEffects() {
-    const el=this.el, {effects,mode,rejoin,remaining}=this.info
+    const el=this.el, {effects,mode,waiting}=this.info, room=mode==='Room'
     const a=this.state.attributes
     const native=a.effect_list||[]
-    const selected=mode==='Manual'&&native.includes(a.effect)?['native',a.effect]:['studio',mode]
+    // During a room animation the menu shows what this light returns to.
+    const selected=mode==='Manual'&&native.includes(a.effect)?['native',a.effect]:['studio',room?waiting||'Manual':mode]
     const menu=el('effect')
     const key=JSON.stringify([effects,native])
     if(key!==this.menu){
       this.menu=key
       menu.replaceChildren()
-      for(const [type,label,names] of [['studio','LED Studio',['Follow room','Manual',...effects]],['native','Device effects',native]]){
+      for(const [type,label,names] of [['studio','LED Studio',['Manual',...effects]],['native','Device effects',native]]){
         if(!names.length)continue
         const group=document.createElement('optgroup')
         group.label=label
-        group.append(...names.map(name=>option(JSON.stringify([type,name]),name)))
+        group.append(...names.map(name=>option(JSON.stringify([type,name]),type==='studio'&&name==='Manual'?'No effect':name)))
         menu.append(group)
       }
     }
     menu.value=JSON.stringify(selected)
-    el('rule').value=rejoin
-    el('status').textContent=remaining>0?'Manual · '+Math.ceil(remaining/60)+' min left':
-      mode==='Follow room'?'Ready to follow room':mode
+    el('status').textContent=room?'Room is playing · stop it in LED Studio':mode==='Manual'?'':mode
   }
   async request(change) {
     // A user command supersedes a pending status read. Its late response is ignored.
@@ -211,5 +198,5 @@ class StudioCard extends HTMLElement {
 if (!customElements.get(tag)) {
   customElements.define(tag,StudioCard)
   window.customCards=window.customCards||[]
-  window.customCards.push({type:tag,name:'LED Studio',description:'Choose a color light, play effects and rejoin a room.',preview:true})
+  window.customCards.push({type:tag,name:'LED Studio',description:'Turn saved effects on and off on any color light.',preview:true})
 }

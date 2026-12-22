@@ -6,6 +6,8 @@ edit:'M4 16 16 4l4 4L8 20l-5 1zM13 7l4 4',trash:'M4 6h16M6 6l1 15h10l1-15M10 3h4
 })
 const board=$('board'),stage=$('stage'),canvas=$('plan'),ctx=canvas.getContext('2d')
 let selected=null,zoom=1,photo=null,photoId=null,targets=[],gesture=null,frame=0,saveTimer,activeBend=null
+// The design being edited is always `state`. The other mode's design waits in `drafts`.
+let editorMode='room',drafts={}
 const clamp=(n,a,b)=>Math.max(a,Math.min(n,b)),dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])
 const here=()=>state.lights.findIndex(l=>l.id===selected)
 const midX=l=>l.path?l.path.reduce((s,p)=>s+p[0],0)/l.path.length:.5
@@ -15,8 +17,14 @@ try{
 let extras=JSON.parse(workspaceStore.getItem('ledExtras')||'[]')
 for(let n of extras)if(types[n])addModel(n)
 let draft=JSON.parse(workspaceStore.getItem('ledDraft2'))
-if(draft&&draft.lights.every(l=>data[l.id])){state=draft;selected=null}
+if(draft&&draft.lights.every(l=>data[l.id])){state=tidy(draft);selected=null}
 }catch{}
+// Versions before 0.4 stored playback rules in every design.
+function tidy(design){
+delete design.sceneKey;delete design.rejoin
+for(const l of design.lights)delete l.rejoin
+return design}
+function addLight(l){if(editorMode==='effect')state.lights=[l];else state.lights.push(l)}
 function addModel(n){
 let [name,icon,model,mode]=types[n],id=data.length
 data.push({id,name:name+' '+(data.filter(d=>d.template===n).length+1),icon,model,mode,example:true,links:'Virtual',template:n})
@@ -25,7 +33,10 @@ function saveDraft(){
 clearTimeout(saveTimer)
 saveTimer=setTimeout(storeLayout,130)}
 function storeLayout(){
-try{workspaceStore.setItem('ledExtras',JSON.stringify(data.slice(legacyCount).map(d=>d.template)));workspaceStore.setItem('ledDraft2',snapshot())}
+try{workspaceStore.setItem('ledExtras',JSON.stringify(data.slice(legacyCount).map(d=>d.template)))
+const effect=editorMode==='effect'?state:drafts.effect
+if(editorMode==='room')workspaceStore.setItem('ledDraft2',snapshot())
+if(effect)workspaceStore.setItem('effectDraftV1',JSON.stringify({open:editorMode==='effect',state:effect}))}
 catch{toast('Browser storage full. This draft is temporary.')}}
 window.addEventListener('pagehide',storeLayout)
 function label(l){return data[l.id].name}
@@ -41,8 +52,8 @@ if(here()<0)selected=null
 if(photoId!==(state.photo?.id||null))loadPhoto(state.photo?.id||null)
 }
 function setOrder(v){closeModal();change(()=>state.byOrder=v)}
-function blank(){modal('Start with a blank canvas?','<p>Clear the current lights and background. Saved scenes stay available. You can undo this change.</p><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="clearCanvas()">Start blank</button></div>')}
-function clearCanvas(){closeModal();change(()=>{state.group='My layout';state.lights=[];state.photo=null;selected=null;zoom=1;state.byOrder=false})}
+function blank(){modal('Start with a blank canvas?','<p>Clear the current lights and background. Everything under Saved stays available. You can undo this change.</p><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" onclick="clearCanvas()">Start blank</button></div>')}
+function clearCanvas(){closeModal();change(()=>{state.savedId=newId();state.group='My layout';state.lights=[];state.photo=null;selected=null;zoom=1;state.byOrder=false})}
 function layoutTools(){
 $('background').innerHTML=icon('photo')+(state.photo?'Photo':'Add photo')
 $('viewtools').innerHTML=btn('minus','Zoom out','scaleView(-.5)',zoom<=1)+'<button class="zoomValue" title="Fit layout" onclick="scaleView(1-zoom)">'+Math.round(zoom*100)+'%</button>'+btn('plus','Zoom in','scaleView(.5)',zoom>=4)+btn(visible?'eye':'hide',visible?'Hide labels':'Show labels','markers()')+btn(large?'close':'expand',large?'Exit full screen':'Full screen','expand()')
@@ -70,7 +81,7 @@ function inspect(){
     '<button class="shapeAction" onclick="configure('+i+')">'+icon('edit')+name+'</button>'+
     (l.path.length>1?'<button onclick="adjustLight('+i+',&quot;turn&quot;)" aria-label="Rotate 90 degrees">↻ 90°</button><button onclick="transformLight('+i+')">Layout</button>':'')+
     '<button onclick="light('+i+')">Light</button>'+btn('trash','Remove from layout','removeLight()')+'</div>'+
-    (zoneCount?'<div class="sampling"><button onclick="cycleDirection()" id="canvasDirection">Scene · '+(l.lengthMode?'Along device':state.byOrder?'List order':fields[state.field||'x'])+' ↻</button>'+
+    (zoneCount?'<div class="sampling"><button onclick="cycleDirection()" id="canvasDirection">Gradient · '+(l.lengthMode?'Along device':state.byOrder?'List order':fields[state.field||'x'])+' ↻</button>'+
       (l.color?'<button onclick="light('+i+')">Fixed color</button>':'')+'</div><div id="samples" aria-label="Live zone colors">'+
       Array.from({length:Math.min(l.zones,32)},(_,j)=>'<span data-z="'+j+'">'+(j+1)+'</span>').join('')+
       (l.zones>32?'<small>…</small>':'')+(linked&&!mapped?'<span class="sent">'+(profile.sampleZone==null?'Blend':'Use '+(profile.sampleZone+1))+'</span>':'')+'</div>':'')
@@ -208,7 +219,8 @@ if(!gesture||e.pointerId!==gesture.id)return
 let {old,moved}=gesture;gesture=null;if(moved)record(old);render()}
 function place(id,n,p){
 record();let l=state.lights.find(a=>a.id===id)
-if(!l){if(id===null)id=addModel(n);l=make(id);state.group='My layout';state.lights.push(l);initLight(l,state.lights.length-1)}
+if(!l){if(id===null)id=addModel(n);l=make(id);state.group='My layout';addLight(l);initLight(l,state.lights.length-1)}
+if(!p&&editorMode==='effect')p=[.5,.47]
 if(!p){let k=state.lights.length-1;p=[.5+(k%3-1)*.055,.31+.135*(k%4)]}
 let mid=center(l.path);l.path=translate(l.path,p[0]-mid[0],p[1]-mid[1]);selected=id;activeBend=null;render();storeLayout()}
 function tapTemplate(e,n){if(e.detail===0)place(null,n)}
@@ -243,7 +255,7 @@ try{let img=await decodePhoto(await photos('get',id));if(photoId===id){photo=img
 catch{if(photoId===id)toast('Photo unavailable in this browser. Select it again.')}}
 function backgroundMenu(){
 if(!state.photo)return $('upload').click()
-modal('Background photo','<p>Photos stay in this browser. Removing the background keeps your lights in place. Saved scenes keep their original photo.</p><div class="options">'+option('Replace photo','Choose an image from this device','closeModal();document.getElementById(\'upload\').click()',false,'photo')+option('Remove background','Return to the grid','removePhoto()',false,'layers')+'</div>')}
+modal('Background photo','<p>Photos stay in this browser. Removing the background keeps your lights in place. Saved designs keep their original photo.</p><div class="options">'+option('Replace photo','Choose an image from this device','closeModal();document.getElementById(\'upload\').click()',false,'photo')+option('Remove background','Return to the grid','removePhoto()',false,'layers')+'</div>')}
 function removePhoto(){closeModal();change(()=>{state.photo=null;zoom=1})}
 $('upload').onchange=async e=>{
 let file=e.target.files[0];if(!file)return;e.target.value=''

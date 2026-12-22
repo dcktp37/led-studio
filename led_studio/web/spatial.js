@@ -1,6 +1,6 @@
 'use strict'
-// The path lives in scene coordinates. Measure distances in a fixed aspect
-// ratio so opening the same scene on a desktop doesn't move LEDs around bends.
+// The path lives in canvas coordinates. Measure distances in a fixed aspect
+// ratio so opening the same design on a desktop doesn't move LEDs around bends.
 function lightMap(l,i){
   const ratio=state.photo?.ratio||l.pathRatio||1.6
   const path=orderedPath(l,l.path).map(([x,y])=>[x*ratio,y])
@@ -109,7 +109,7 @@ function mappingFields(id,p){
     $('pickZone').disabled=selector.value!=='sample'
     rows.hidden=!split
     $('outputHint').textContent=split?'The linked segments receive one color each. The whole light receives no commands.':
-      lan?'Standard LAN sends one color. '+(n<=64?'Choose Animate zones under Play on lights for experimental DreamView.':'Use up to 64 zones to try DreamView.'):
+      lan?'Standard LAN sends one color. '+(n<=64?'Turn on Animate zones above to try streaming a color to each zone.':'Zone streaming supports up to 64 zones.'):
       'This entity receives one color. The numbered zones show where it samples the canvas.'+(n>32?' Separate outputs support up to 32 zones.':'')
     if(!split||previous===n)return
     previous=n

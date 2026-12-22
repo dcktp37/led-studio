@@ -1,4 +1,4 @@
-"""Shared LED Studio controls for original HA lights and optional mirrors."""
+"""Saved effects and room handoff for original Home Assistant lights."""
 import asyncio
 from pathlib import Path
 
@@ -6,18 +6,17 @@ import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.core import SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError, Unauthorized
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.service import async_register_admin_service
 
 DOMAIN = "led_studio"
-MARKER = "led_studio_source"
 COLORS = {"rgb", "rgbw", "rgbww", "hs", "xy"}
 CARD_URL = "/led_studio_static/card.js"
-SERVICES = ("publish_effect", "remove_effect", "room_frame", "control", "describe")
+SERVICES = ("publish_effect", "remove_effect", "room_frame", "room_release", "control", "describe")
 
 
 def compatible(state):
     return bool(state and state.entity_id.startswith("light.")
-                and MARKER not in state.attributes
                 and COLORS.intersection(state.attributes.get("supported_color_modes") or ()))
 
 
@@ -62,10 +61,7 @@ class Studio:
         for key in targets:
             player = self.players.get(key)
             if player and event.context.id not in player.sent_contexts:
-                command = action
-                if command == "toggle":
-                    command = "turn_off" if self.hass.states.is_state(key, "on") else "turn_on"
-                self.hass.async_create_task(player.controller.outside(command))
+                self.hass.async_create_task(player.controller.outside())
 
     async def lookup(self, call):
         source = call.data["source"]
@@ -88,10 +84,13 @@ class Studio:
     async def frame(self, call):
         player = await self.lookup(call)
         accepted = await player.room_frame(call.data["params"], call.context)
-        ctrl = player.controller
-        return {"accepted": accepted, "mode": "Off" if ctrl.powered_off else ctrl.mode,
-                "remaining": ctrl.remaining(),
-                "rule": ctrl.held_rule if not accepted and not ctrl.powered_off and ctrl.mode == "Manual" else None}
+        return {"accepted": accepted, "mode": player.controller.mode}
+
+    async def release(self, call):
+        # The light may have become unavailable while the room was playing.
+        player = self.players.get(call.data["source"])
+        if player:
+            await player.controller.release()
 
     async def describe(self, call):
         player = await self.lookup(call)
@@ -125,13 +124,15 @@ class Studio:
                 schema=vol.Schema({**source, vol.Required(key): kind}),
                 supports_response=response,
             )
+        async_register_admin_service(
+            hass, DOMAIN, "room_release", self.release, schema=vol.Schema(source))
         hass.services.async_register(
             DOMAIN, "describe", self.describe, schema=vol.Schema(source),
             supports_response=SupportsResponse.ONLY)
         hass.services.async_register(
             DOMAIN, "control", self.control,
             schema=vol.Schema({**source, vol.Optional("effect"): str,
-                               vol.Optional("rejoin"): str, vol.Optional("manual"): dict}),
+                               vol.Optional("manual"): dict}),
             supports_response=SupportsResponse.OPTIONAL)
 
     async def stop(self):
@@ -161,11 +162,28 @@ async def async_setup_entry(hass, entry):
         studio.entries.add(entry.entry_id)
     if "source" in entry.data:
         try:
-            await hass.config_entries.async_forward_entry_setups(entry, ["light"])
+            await _retire_duplicate(hass, studio, entry)
         except Exception:
             await _detach(studio, entry)
             raise
     return True
+
+
+async def _retire_duplicate(hass, studio, entry):
+    """Versions before 0.4 could add a second light entity per setup.
+
+    Move its effects to the original light, then keep a single home-wide setup.
+    """
+    await studio.player(entry.data["source"], entry.entry_id)
+    # Nothing below awaits, so two old setups cannot both become the main one.
+    if any("source" not in other.data for other in hass.config_entries.async_entries(DOMAIN)):
+        # Removal waits for this setup to finish. Awaiting it here would deadlock.
+        hass.async_create_task(hass.config_entries.async_remove(entry.entry_id))
+        return
+    registry = er.async_get(hass)
+    for item in er.async_entries_for_config_entry(registry, entry.entry_id):
+        registry.async_remove(item.entity_id)
+    hass.config_entries.async_update_entry(entry, data={}, title="LED Studio", unique_id="home")
 
 
 async def _detach(studio, entry):
@@ -176,7 +194,5 @@ async def _detach(studio, entry):
 
 
 async def async_unload_entry(hass, entry):
-    if "source" in entry.data and not await hass.config_entries.async_unload_platforms(entry, ["light"]):
-        return False
     await _detach(hass.data[DOMAIN], entry)
     return True

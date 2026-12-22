@@ -29,7 +29,7 @@ function reportError(msg){
   elem('errorBox').textContent=msg
 }
 // Both discovery views share the same session filter. Keep the full eligible
-// directory for legacy white/dimmer scene playback and for stable picker IDs.
+// directory for saved white/dimmer lights and for stable picker IDs.
 let includeWhite=false
 function visibleLight(d){
   return d.mode==='rgb'||(includeWhite&&['dim','white'].includes(d.mode))
@@ -64,15 +64,15 @@ function updateStatus(){
   elem('haLights').textContent=page==='Devices'?'Back to Studio':'Scan lights'
   elem('haLights').disabled=!ready
   elem('linkIntro').hidden=!empty
+  const single=editorMode==='effect'
+  elem('introTitle').textContent=single?'Choose a light':'Choose your lights'
   elem('introHint').textContent=!ready?'Finding lights…':found.length?
-    (found.some(visibleLight)?'Choose lights and drag them into place. Known models are set up automatically.':'No color lights detected. Open Scan lights to include tunable whites and dimmers.'):
+    (found.some(visibleLight)?(single?'Pick the light this effect is for.':'Choose lights and drag them into place. Known models are set up automatically.'):'No color lights detected. Open Scan lights to include tunable whites and dimmers.'):
     connection==='Offline'?'Discovery failed. Check Logs, then try again.':'No compatible lights found. Switch-only lights are hidden.'
   elem('linkFirst').textContent='Scan lights'
   elem('linkFirst').disabled=!ready
   elem('linkFirst').onclick=imports
   elem('oldExamples').hidden=!state.lights.some(l=>isDemo(l.id))
-  elem('applyNow').hidden=page!=='Studio'||(!linked&&!workspace.preview)
-  elem('applyNow').textContent=busy?'Applying…':workspace.preview?'Preview only · Setup':'Apply frame'
   renderPlayback()
 }
 async function flushWorkspace(){
@@ -140,7 +140,8 @@ function manualPicker(){
   const devices=scanInventory().manual
   const active=new Set(state.lights.map(l=>bindings[l.id]))
   const checked=new Set(active)
-  modal('Choose manually','<p>Home Assistant entities missing from the scan. Choose only one route per physical light. Unavailable entities cannot be added.</p><button class="bare" id="rescan">Refresh discovery</button>'+filterControl('pickerWhite')+'<input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">Update layout</button></div>')
+  const single=editorMode==='effect'
+  modal('Choose manually','<p>Home Assistant entities missing from the scan. '+(single?'Choose one light.':'Choose only one route per physical light.')+' Unavailable entities cannot be added.</p><button class="bare" id="rescan">Refresh discovery</button>'+filterControl('pickerWhite')+'<input id="findLight" type="text" placeholder="Search name or entity" aria-label="Search lights"><div id="rows"></div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="addSelected" class="primary">'+(single?'Use this light':'Update layout')+'</button></div>')
   const list=elem('rows')
   function drawChoices(){
     const query=(elem('findLight').value||'').trim().toLowerCase()
@@ -153,6 +154,10 @@ function manualPicker(){
   }
   list.onchange=e=>{
     const box=e.target,key=devices[+box.value].entity
+    if(box.checked&&single){
+      checked.clear()
+      for(const other of list.querySelectorAll('input'))other.checked=other===box
+    }
     if(box.checked)checked.add(key)
     else checked.delete(key)
   }
@@ -189,6 +194,10 @@ function updateLayout(choices){
       state.lights.push(l)
       added.push(l)
     }
+  }
+  if(editorMode==='effect'&&added.length){
+    added.splice(0,added.length-1)
+    state.lights=[...added]
   }
   state.group='My layout'
   const total=state.lights.length
@@ -232,9 +241,9 @@ async function diagnostics(){
 let running={active:false,tracks:[]}, playbackRequest=0, monitorTimer, starting=false
 function renderPlayback(){
   const active=running.active
-  elem('stream').hidden=active||page!=='Studio'||workspace.preview||!state.lights.some(l=>bindings[l.id])
+  elem('stream').hidden=active||page!=='Studio'||!state.lights.some(l=>bindings[l.id])
   elem('stream').disabled=busy||starting||lanScanning
-  elem('applyNow').disabled=busy||active||starting||lanScanning
+  elem('stream').textContent=starting?'Starting…':workspace.preview?'Preview only · Setup':editorMode==='room'?'Play room':'Try on light'
   elem('playStatus').hidden=!active
   elem('stopStream').disabled=running.stopping
   const tests=document.querySelectorAll('.lanTest')
@@ -246,27 +255,14 @@ function renderPlayback(){
   if(stop)stop.hidden=!active
   if(active){
     const failed=running.tracks.filter(t=>t.state==='failed').length
-    const held=running.tracks.filter(t=>t.state==='overridden').length
     const total=running.tracks.length
-    let time=running.duration?Math.max(0,running.duration-running.elapsed)+'s left':'Until stopped'
+    const time=running.duration?Math.max(0,running.duration-running.elapsed)+'s left · ':''
     elem('playing').textContent=running.stopping?'Finishing pending commands…':
-      'Playing · '+(total-failed-held)+' of '+total+' lights · '+time+(held?' · '+held+' independent':'')+(failed?' · '+failed+' failed':'')+' · '+deliveryCounts()
+      'Playing · '+(total-failed)+' of '+total+' lights · '+time+(failed?failed+' failed · ':'')+deliveryCounts()
   }
   const box=elem('playStats')
   if(box){
     box.textContent=playbackSummary()
-    const buttons=elem('resumeLights')
-    buttons.innerHTML=running.tracks.map((t,i)=>{
-      if(!t.managed||!['playing','overridden'].includes(t.state)||running.stopping)return ''
-      const label=t.state==='overridden'?'Resume ':'Release '
-      return '<button class="secondary full" data-track="'+i+'">'+label+esc(lookup(t.entity)?.name||t.entity)+'</button>'
-    }).join('')
-    buttons.querySelectorAll('button').forEach(b=>b.onclick=async()=>{
-      b.disabled=true
-      const track=running.tracks[+b.dataset.track]
-      const action=track.state==='overridden'?'resume':'release'
-      if(await checkPlayback({action,entity:track.entity}))toast(action==='resume'?'Following the next room frame':'Released to manual control')
-    })
   }
 }
 function deliveryCounts(){
@@ -281,12 +277,12 @@ function deliveryCounts(){
 function playbackSummary(){
   if(!running.tracks.length)return 'No playback yet.'
   return (running.active?'Current run':'Last run')+' · '+running.elapsed+'s\n'+running.tracks.map(t=>
-    routeName(t.entity)+' · '+t.route+' · '+t.state+(t.last_error?' · Last error · '+t.last_error:'')+
-    (t.state==='overridden'?' · '+(t.mode||'Manual')+(t.remaining!=null?' · '+t.remaining+'s left':t.rule?' · '+rejoinLabels[t.rule]:''):'')+'\n'+t.accepted+(localKey(t.entity)?' sent':' accepted')+' · '+t.failed+' errors · '+t.skipped+' skipped · '+t.unchanged+' unchanged\n'+
-    t.hz+' updates/s · '+(t.latency_ms===null?'Waiting':t.latency_ms+(localKey(t.entity)?' ms last send':' ms last response'))).join('\n\n')
+    routeName(t.entity)+' · '+t.route+' · '+t.state+(t.last_error?' · Last error · '+t.last_error:'')+'\n'+t.accepted+(localKey(t.entity)?' sent':' accepted')+' · '+t.failed+' errors · '+t.skipped+' skipped · '+t.unchanged+' unchanged\n'+
+    t.hz+' updates/s · '+(t.latency_ms===null?'Waiting':t.latency_ms+(localKey(t.entity)?' ms last send':' ms last response'))).join('\n\n')+
+    (skippedLights.length?'\n\nSkipped\n'+skippedLights.join('\n'):'')
 }
 function showPlayback(){
-  modal('Playback details','<p>Release lets one dashboard light run independently until you resume it. Status updates on its next frame. Rates count Home Assistant acceptances or local sends. Govee UDP delivery is unconfirmed. Stop ends updates and requests release of DreamView.</p><div id="resumeLights"></div><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="danger" id="stopDetails" onclick="closeModal();stopPlayback()">Stop playback</button></div>')
+  modal('Playback details','<p>Rates count Home Assistant acceptances or local sends. Govee UDP delivery is unconfirmed. Stop ends updates and requests release of DreamView.</p><pre id="playStats"></pre><div class="actions"><button class="secondary" onclick="diagnostics()">Logs</button><button class="danger" id="stopDetails" onclick="closeModal();stopPlayback()">Stop</button></div>')
   renderPlayback()
 }
 function scheduleStatus(){
@@ -315,15 +311,14 @@ async function checkPlayback(body){
 }
 function stopPlayback(){return checkPlayback({action:'stop'})}
 function sampleCycle(selections,duration){
-  const m=state.motion,phase=m.phase
+  const m=state.motion,phase=m?.phase
   const targets=selections.map(({entity,interval_ms,i})=>({
     entity,interval_ms,level:Math.round(output(i).v),frames:[],
-    ...(lookup(entity)?.dashboard?{dashboard:lookup(entity).dashboard,rejoin:roomRule(state.lights[i])}:{}),
     ...(localKey(entity)&&interval_ms<500?{dreamview:true,zones:state.lights[i].zones}:{})
   }))
   try{
     for(let j=0;j<256;j++){
-      m.phase=shifted(phase+(m.reverse?-1:1)*j/256)
+      if(m)m.phase=shifted(phase+(m.reverse?-1:1)*j/256)
       selections.forEach(({i,mode,zone},k)=>{
         if(targets[k].dreamview){
           const map=lightMap(state.lights[i],i)
@@ -334,112 +329,8 @@ function sampleCycle(selections,duration){
         targets[k].frames.push(mode==='white'?o.k:rgb(o.c))
       })
     }
-  }finally{m.phase=phase}
-  return {action:'start',scene:state.sceneKey||'draft',targets,duration,period_ms:Math.round(8500/m.speed)}
-}
-function playbackDialog(){
-  if(!workspace||busy||starting||lanScanning)return
-  if(workspace.preview)return modal('Play on lights','<p>Preview only is enabled. To run a scene after closing the editor, turn off preview_only in the app configuration, save, restart and reopen. Lights still default to Skip.</p>')
-  if(!state.motion)return modal('Play on lights','<p>Choose a motion palette or select Animate my palette first.</p>')
-  let linked=outputLinks()
-  if(!linked)return
-  if(!linked.length)return imports()
-  const rates=[[0,'Skip'],[500,'Every 0.5 s'],[1000,'Every 1 s'],[2000,'Every 2 s'],[5000,'Every 5 s'],[15000,'Every 15 s'],[30000,'Every 30 s']]
-  const rows=linked.map((t,index)=>{
-    const {l,entity,i}=t,d=lookup(entity)
-    const choices=localKey(entity)&&l.zones>=2&&l.zones<=64?
-      [rates[0],[200,'Animate zones · 5 fps'],[100,'Animate zones · 10 fps'],[50,'Animate zones · 20 fps'],...rates.slice(1)]:rates
-    let reason=!d?.available?'Unavailable':!['rgb','white'].includes(d.mode)?'Power or dimming only':
-      d.mode!==data[l.id].mode?'Device capabilities changed':!Math.round(output(i).v)?'Off in scene':
-      l.color||l.k?'Fixed color · choose Follow palette':''
-    if(!reason)t.mode=d.mode
-    const path=localKey(entity)?setupSummary(l.id):'Home Assistant · '+entity
-    const possible=!localKey(entity)&&t.zone==null&&siblingController(d)
-    const indexLan=possible?lanLights.indexOf(possible):-1
-    const review=indexLan>=0&&scanEntry(possible,fixtureList()).review===l.id
-    return '<label class="rateRow"><span>'+esc(label(l))+(t.zone==null?'':' · Zone '+(t.zone+1))+'<small>'+esc(path)+'</small><small>'+
-      (reason||((d.mode==='white'?'White':'Color')+(d.transition?' · Smooth transitions':'')+(d.dashboard?' · '+rejoinLabels[roomRule(l)]:'')))+'</small></span>'+
-      (reason?'':'<select id="rate'+index+'" aria-label="Update interval for '+esc(entity)+'">'+
-        choices.map(([v,n])=>'<option value="'+v+'">'+n+'</option>').join('')+'</select>')+'</label>'+
-      (review?'<button type="button" class="secondary full reviewRoute" onclick="scanAction('+indexLan+')">Review possible LAN match · '+esc(possible.model)+'</button>':'')
-  }).join('')
-  const publishable=linked.filter(t=>t.mode==='rgb'&&t.zone==null&&lookup(t.entity)?.dashboard)
-  const publishing=publishable.length?
-    '<details id="dashboardEffects"><summary>Save a dashboard effect</summary>'+
-    '<p>Choose one local light and its update interval above. Save this animation to its Effects menu without turning it on. Reusing a name replaces that effect.</p>'+
-    '<label class="field" for="effectTitle">Effect name</label><input id="effectTitle" maxlength="48">'+
-    '<button class="secondary" id="publishEffect" disabled>Save to dashboard</button><p id="publishStatus" role="status"></p></details>':''
-  modal('Play on lights','<p><b>'+esc(currentTitle())+'</b> · Runs on your HA server, even when you close the app. Only selected lights will turn on.</p>'+
-    '<p>Choose local lights or mapped zones. Leave cloud devices on Skip. Repeated commands may override manual controls and automations.</p>'+
-    (linked.some(t=>localKey(t.entity))?'<p>Choose Animate zones to try experimental DreamView. Start at 5 fps. Timed intervals send one color to the entire light.</p>':'')+
-    '<div id="rateList">'+rows+'</div>'+publishing+'<label for="runTime" class="field">Stop after</label>'+
-    '<select id="runTime"><option value="30">30 seconds · Test</option><option value="300">5 minutes</option><option value="900">15 minutes</option><option value="3600">1 hour</option><option value="0">Run until stopped</option></select>'+
-    '<p id="rateTotal" role="status"></p><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button class="primary" id="playNow">Start playback</button></div>')
-  const selectedTracks=()=>linked.map((t,index)=>({...t,interval_ms:t.mode?+elem('rate'+index).value:0})).filter(t=>t.interval_ms)
-  function budget(){
-    const tracks=selectedTracks()
-    const total=list=>list.reduce((sum,t)=>sum+1000/t.interval_ms,0)
-    const rate=total(tracks.filter(t=>t.interval_ms>=500)),fps=total(tracks.filter(t=>t.interval_ms<500))
-    elem('rateTotal').textContent=tracks.length?tracks.length+' of 8 lights · Up to '+Number(rate.toFixed(2))+' of 6 calls/s'+(fps?' · '+fps+' of 80 fps':''):'Select an update interval for at least one light.'
-    if(publishing){
-      const canSave=tracks.length===1&&publishable.some(t=>t.entity===tracks[0].entity)
-      elem('publishEffect').disabled=!canSave||!elem('effectTitle').value.trim()
-      elem('publishStatus').textContent=canSave?'Save to '+lookup(tracks[0].entity).dashboard:'Select exactly one dashboard light above.'
-    }
-    elem('playNow').disabled=!tracks.length||tracks.length>8||rate>6.000001||fps>80
-  }
-  if(publishing){
-    const title=elem('effectTitle'),button=elem('publishEffect'),status=elem('publishStatus')
-    title.value=currentTitle().slice(0,48)
-    title.oninput=budget
-    button.onclick=async()=>{
-      const {targets,period_ms}=sampleCycle(selectedTracks(),0)
-      button.disabled=true
-      status.textContent='Saving…'
-      try{
-        const r=await api('publish',{target:targets[0],period_ms,name:title.value.trim()})
-        status.textContent='Saved Studio · '+r.name+' on the LED Studio card for '+r.dashboard
-      }catch(e){status.textContent=e.message;button.disabled=false}
-    }
-  }
-  elem('rateList').onchange=budget
-  budget()
-  elem('playNow').onclick=async()=>{
-    const payload=sampleCycle(selectedTracks(),+elem('runTime').value)
-    if(latestError.startsWith('Playback'))reportError('')
-    starting=true;closeModal();renderPlayback()
-    try{if(await checkPlayback(payload))toast(running.active?'Playback started. Check the command count above.':'Playback ended. Check Details.')}
-    finally{starting=false;renderPlayback()}
-  }
-}
-
-function confirmFrame(){
-  if(!workspace||busy||lanScanning)return
-  if(workspace.preview)return modal('Preview only','<p>You can link lights and edit layouts without sending commands.</p><p>To control a light, open LED Studio’s Configuration tab in Home Assistant. Turn off preview_only, save, restart the app and reopen the editor.</p><p>Use Apply frame for a single change or Play on lights for an animation.</p>')
-  const links=outputLinks()
-  if(!links)return
-  if(links.length>32)return modal('Too many outputs','<p>Apply frame supports up to 32 lights including mapped zones.</p>')
-  const targets=links.map(({i,entity,zone})=>{
-    const o=output(i,zone)
-    return {entity,level:Math.round(o.v),rgb:rgb(o.c),kelvin:o.k||3500}
-  })
-  if(!targets.length)return imports()
-  const effects=targets.map(t=>t.level&&(!lookup(t.entity)?.dashboard||lookup(t.entity)?.dashboard===t.entity)?directory.find(d=>d.entity===t.entity)?.effects||[]:[])
-  const native=effects.some(e=>e.length)
-  modal('Apply one frame','<p>Send the captured frame once. Off lights and zero brightness will turn off. Demo lights are skipped. '+(native?'Choose a device effect to send its name instead of the frame color. Playback depends on the integration.':'Each linked entity gets one color.')+'</p><div id="review">'+targets.map((t,i)=>'<div class="line"><small>'+(links[i].zone==null?'':'Zone '+(links[i].zone+1)+' · ')+esc(routeName(t.entity))+'</small><strong style="color:'+hex(t.rgb)+'">'+(t.level?t.level+'%':'Off')+'</strong></div>'+(effects[i].length?'<select id="native'+i+'" aria-label="Device effect for '+esc(t.entity)+'"><option value="">Frame color</option>'+effects[i].map((v,j)=>'<option value="'+j+'">'+esc(v)+'</option>').join('')+'</select>':'')).join('')+'</div><div class="actions"><button class="secondary" onclick="closeModal()">Cancel</button><button id="sendNow" class="primary">Apply to '+targets.length+' light'+(targets.length===1?'':'s')+'</button></div>')
-  elem('sendNow').onclick=async()=>{
-    targets.forEach((t,i)=>{
-      const val=elem('native'+i)?.value
-      if(effects[i].length&&val)t.effect=effects[i][+val]
-    })
-    busy=true;closeModal();updateStatus()
-    try{
-      let r=await api('apply',{targets}),bad=r.results.filter(x=>x.error)
-      const sent=r.results.filter(x=>x.sent).length
-      modal('Output results','<p>'+ (targets.length-bad.length)+' of '+targets.length+' processed. '+r.results.filter(x=>x.accepted).length+' accepted by Home Assistant.'+(sent?' '+sent+' sent via Govee LAN. Delivery unconfirmed.':'')+'</p>'+bad.map(x=>'<p>'+esc(x.entity)+' · '+esc(x.error)+'</p>').join('')+'<button class="secondary full" onclick="diagnostics()">Open logs</button>')
-    }catch(e){reportError('Apply failed. '+e.message)}
-    finally{busy=false;updateStatus()}
-  }
+  }finally{if(m)m.phase=phase}
+  return {action:'start',targets,duration,period_ms:m?Math.round(8500/m.speed):8500}
 }
 async function startStudio(){
   try{

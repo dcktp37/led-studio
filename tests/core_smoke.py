@@ -6,8 +6,11 @@ import sys
 from pathlib import Path
 import tempfile
 import shutil
+from types import MappingProxyType
 
 from homeassistant import bootstrap, loader
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.template import Template
 
 sys.path.insert(0, str(Path.cwd()))
@@ -85,69 +88,99 @@ async def smoke(root):
         pass
     else:
         raise AssertionError("Card accepted a second entity")
-    result = await hass.config_entries.flow.async_init(
-        "led_studio", context={"source":"user"}, data={"source":source})
-    assert result["type"] == "create_entry", result
-    await hass.async_block_till_done()
-    entity, = [state.entity_id for state in hass.states.async_all("light")
-               if state.attributes.get("led_studio_source") == source]
+    again = await hass.config_entries.flow.async_init("led_studio", context={"source":"user"})
+    assert (again["type"], again["reason"]) == ("abort", "already_configured"), again
     rendered = Template(REGISTRY_TEMPLATE, hass).async_render(parse_result=False)
     profiles = {row[0]:row for row in json.loads(rendered)}
-    assert len(profiles[source]) == 9 and profiles[entity][6] == "led_studio", profiles
+    assert len(profiles[source]) == 9, profiles
     cycle = {"name":"Rainbow","interval_ms":1000,"period_ms":8000,
              "frames":[[i,0,30] for i in range(256)],"level":70}
-    # Simulate an old single-light entry as the only remaining setup.
-    await hass.config_entries.async_unload(home["result"].entry_id)
-    await hass.config_entries.async_unload(result["result"].entry_id)
-    assert not hass.services.has_service(DOMAIN, "control")
-    await Store(hass, 1, f"{DOMAIN}.source.{source}").async_remove()
-    await Store(hass, 1, f"{DOMAIN}."+result["result"].entry_id).async_save(
-        {"Studio · Legacy":dict(cycle, name="Legacy")})
-    await hass.config_entries.async_setup(result["result"].entry_id)
+
+    def entries():
+        return hass.config_entries.async_entries(DOMAIN)
+
+    async def old_setup(key):
+        """An entry and a duplicate light, as created before version 0.4."""
+        entry = ConfigEntry(version=1, minor_version=1, domain=DOMAIN, title="Old", source="user",
+                            data={"source":key}, options={}, unique_id=key,
+                            discovery_keys=MappingProxyType({}), subentries_data=None)
+        await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}").async_save(
+            {"Studio · Legacy":dict(cycle, name="Legacy")})
+        await hass.config_entries.async_add(entry)
+        await hass.async_block_till_done()
+        return entry
+
+    # Next to a home-wide setup, an old one hands over its effects and goes away.
+    await old_setup(source)
+    assert entries() == [home["result"]]
+    assert (await card(source))["effects"] == ["Studio · Legacy"]
+    # The only setup becomes the home-wide one, and its duplicate light goes away.
+    await hass.config_entries.async_remove(home["result"].entry_id)
     await hass.async_block_till_done()
+    assert not hass.services.has_service(DOMAIN, "control")
+    registry = er.async_get(hass)
+    added = hass.config_entries.async_add
+
+    async def add_with_duplicate(entry):
+        hass.config_entries._entries[entry.entry_id] = entry
+        registry.async_get_or_create("light", DOMAIN, entry.entry_id, config_entry=entry)
+        assert er.async_entries_for_config_entry(registry, entry.entry_id)
+        del hass.config_entries._entries[entry.entry_id]
+        await added(entry)
+
+    hass.config_entries.async_add = add_with_duplicate
+    entry = await old_setup(other.entity_id)
+    hass.config_entries.async_add = added
+    assert entries() == [entry] and dict(entry.data) == {} and entry.unique_id == "home"
+    assert not er.async_entries_for_config_entry(registry, entry.entry_id)
+    assert len(hass.states.async_all("light")) == 2
+    assert (await card(other.entity_id))["effects"] == ["Studio · Legacy"]
     assert (await card(source))["effects"] == ["Studio · Legacy"]
     assert not calls
-    await hass.services.async_call(DOMAIN, "publish_effect",
-        {"source":source,"cycle":cycle}, blocking=True)
-    assert not calls
-    assert "Studio · Rainbow" in hass.states.get(entity).attributes["effect_list"]
-    async def use(**params):
-        await hass.services.async_call("light","turn_on", {"entity_id":entity,**params}, blocking=True)
+
+    async def service(action, **data):
+        await hass.services.async_call(DOMAIN, action, {"source":source, **data}, blocking=True)
+
     async def room():
         return await hass.services.async_call(DOMAIN, "room_frame",
             {"source":source,"params":{"rgb_color":[7,8,9],"brightness_pct":30}},
             blocking=True,return_response=True)
-    assert (await card(other.entity_id))["effects"] == []
+
+    await service("publish_effect", cycle=cycle)
+    assert not calls
+    assert (await card(source))["effects"] == ["Studio · Legacy", "Studio · Rainbow"]
     assert (await card(source, effect="Studio · Rainbow"))["mode"] == "Studio · Rainbow"
-    assert (await card(source, manual={"color_temp_kelvin":2700}))["mode"] == "Manual"
-    assert not (await room())["accepted"]
-    assert (await card(source, effect="Follow room"))["mode"] == "Follow room"
-    assert (await room())["accepted"]
-    assert (await card(source, rejoin="15"))["rejoin"] == "15"
-    held = await card(source, manual={"brightness_pct":40})
-    assert 890 < held["remaining"] <= 900
-    await use(effect="Studio · Rainbow")
     assert list(calls[-1][1]["rgb_color"]) == [0,0,30]
-    await hass.async_block_till_done()
-    assert hass.states.get(entity).attributes["effect"] == "Studio · Rainbow"
-    await use(color_temp_kelvin=2700)
+    assert (await card(source, manual={"color_temp_kelvin":2700}))["mode"] == "Manual"
     assert calls[-1][1]["color_temp_kelvin"] == 2700
-    assert not (await room())["accepted"]
-    await use(effect="Follow room")
+    # The room takes the light, and its effect returns when the room stops.
+    await card(source, effect="Studio · Rainbow")
     assert (await room())["accepted"]
     assert list(calls[-1][1]["rgb_color"]) == [7,8,9]
-    await hass.async_block_till_done()
-    assert (await room())["accepted"]
+    held = await card(source)
+    assert (held["mode"], held["waiting"]) == ("Room", "Studio · Rainbow")
+    await service("room_release")
+    assert (await card(source))["mode"] == "Studio · Rainbow"
+    assert list(calls[-1][1]["rgb_color"]) == [0,0,30]
+    # Turning the light off anywhere in Home Assistant stops its effect.
     await hass.services.async_call("light","turn_off", {"entity_id":source}, blocking=True)
     await hass.async_block_till_done()
-    assert not (await room())["accepted"]
+    assert (await card(source))["mode"] == "Manual"
     assert not bulb.is_on
-    await hass.config_entries.async_reload(result["result"].entry_id)
+    # Turning it off during the room keeps the effect from returning later.
+    await card(source, effect="Studio · Rainbow")
+    await room()
+    await hass.services.async_call("light","turn_off", {"entity_id":source}, blocking=True)
     await hass.async_block_till_done()
-    assert "Studio · Rainbow" in hass.states.get(entity).attributes["effect_list"]
-    assert (await card(source))["rejoin"] == "15"
-    assert (await card(source))["effects"] == ["Studio · Legacy", "Studio · Rainbow"]
-    print("Core passed dashboard setup, publish, playback, warm white, resume and reload")
+    await service("room_release")
+    assert (await card(source))["mode"] == "Manual"
+    assert not bulb.is_on
+    await service("remove_effect", name="Studio · Legacy")
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert (await card(source))["effects"] == ["Studio · Rainbow"]
+    print("Core passed setup, upgrade, publish, playback, manual color, room handoff and reload")
+
 
 async def run():
     with tempfile.TemporaryDirectory() as tmp:

@@ -38,7 +38,7 @@ catch(e){bankNote=e instanceof SyntaxError?'Invalid JSON. Select a WLED preset b
 wledShelf()};file.click()}
 function presetDetails(i){
 let p=bank[i]
-modal(p.name,'<p>Slot '+p.id+' · '+esc(p.kind)+'</p><p>'+(p.supported?'Preview a simplified version across the room. Custom palettes and segment geometry can differ.':'This preset requires WLED playback. There is no matching preview.')+'</p>'+(liveUnit?'<p>Activating this slot changes the lights on '+esc(liveUnit.name)+'.</p>':'<small>Imported files are read-only. Connect directly to a controller to activate its saved slots.</small>')+'<div class="actions">'+(p.supported?'<button class="secondary" onclick="loadPreset('+i+')">Preview</button>':'')+(liveUnit&&!workspace.preview?'<button class="primary" id="send" onclick="recall('+i+')">Activate slot '+p.id+'</button>':'')+'</div><div id="sent" role="status" class="ledError"></div>')}
+modal(p.name,'<p>Slot '+p.id+' · '+esc(p.kind)+'</p><p>'+(p.supported?'Preview a simplified version on the canvas. Custom palettes and segment geometry can differ.':'This preset requires WLED playback. There is no matching preview.')+'</p>'+(liveUnit?'<p>Activating this slot changes the lights on '+esc(liveUnit.name)+'.</p>':'<small>Imported files are read-only. Connect directly to a controller to activate its saved slots.</small>')+'<div class="actions">'+(p.supported?'<button class="secondary" onclick="loadPreset('+i+')">Preview</button>':'')+(liveUnit&&!workspace.preview?'<button class="primary" id="send" onclick="recall('+i+')">Activate slot '+p.id+'</button>':'')+'</div><div id="sent" role="status" class="ledError"></div>')}
 function loadPreset(i){let p=bank[i];if(!p.supported)return
 if(!p.solid){activate(p.index,false,p);return}
 closeModal();change(()=>{state.motion=null;state.pal=-1;state.colors=[{c:p.primary,x:0},{c:p.primary,x:1}];state.native=p})}
@@ -105,4 +105,5 @@ if(untouchedExample()){
   state.lights=[]
 }
 try{if(!workspaceStore.getItem('ledDraft2')){state.motion=optionsFor(0);state.motion.paused=reduceMotion;state.colors=effectStops(0);state.pal=-1}}catch{}
+restoreEffect()
 render()

@@ -20,14 +20,14 @@ if __package__:
 else:
     import govee
 
-VERSION = "0.3.0-alpha.1"
+VERSION = "0.4.0-alpha.1"
 WEB = Path(__file__).parent / "web"
 INGRESS = "172.30.32.2"
 LOG = logging.getLogger("ledstudio")
 EVENTS = deque(maxlen=300)
 LOG_LOCK = threading.Lock()
 ENTITY = re.compile(r"light\.[a-z0-9_]+")
-KEYS = {"ledExtras", "ledDraft2", "ledScenesV1", "ledPathsV1", "deviceProfilesV1", "bindings", "automationV1"}
+KEYS = {"ledExtras", "ledDraft2", "ledScenesV1", "ledPathsV1", "deviceProfilesV1", "bindings", "effectDraftV1", "automationV1"}
 RGB = {"hs", "xy", "rgb", "rgbw", "rgbww"}
 
 
@@ -59,7 +59,7 @@ def parse_light(row):
         return None
     a = row.get("attributes") or {}
     if "led_studio_source" in a:
-        return None  # Dashboard mirrors must never be selected as output devices.
+        return None  # Older companion versions added a second entity per light.
     # A color bulb can be off, unavailable, or in white mode during discovery.
     # Current color and RGB attributes alone do not describe its controls.
     reported = a.get("supported_color_modes")
@@ -340,9 +340,7 @@ def compile_tracks(body, devices):
 
 class Playback:
     def __init__(self, ha, period, duration, tracks, *, devices=None):
-        self.managed = {key for key in tracks if (devices or {}).get(key, {}).get("dashboard")}
-        self.dashboard = {k: devices[k]["dashboard"] for k in self.managed}
-        self.policy = {k: devices[k].get("policy", {}) for k in self.managed}
+        self.managed = {key for key in tracks if (devices or {}).get(key, {}).get("companion")}
         self.outputs = {k: govee.Output(devices[k]) for k in tracks if local_key(k)}
         self.ha = ha
         self.period = period
@@ -358,7 +356,6 @@ class Playback:
                                 latency_ms=None, state="playing")
                       for key, (interval, _) in tracks.items()}
         for key, row in self.stats.items():
-            row["managed"] = key in self.managed
             row["route"] = ("DreamView" if local_key(key) and "bands" in tracks[key][1][0] else
                             "Govee LAN" if local_key(key) else "Home Assistant")
 
@@ -404,24 +401,12 @@ class Playback:
                     if output:
                         send_local(output, params)
                     elif key in self.managed:
-                        # Keep the room clock running during a dashboard override.
-                        # The companion serializes this check with manual commands.
+                        # The companion pauses the light's own effect while frames
+                        # arrive, so an unchanged color must be sent again as well.
                         reply = self.ha("services/led_studio/room_frame?return_response", {
-                            "source": key, "params": {**self.policy[key], **{k: v for k, v in params.items() if k != "entity_id"}}})
-                        accepted = (reply or {}).get("service_response", {}).get("accepted")
-                        if type(accepted) is not bool:
-                            raise Problem(502, "Missing dashboard acknowledgement")
-                        with self.lock:
-                            state = "playing" if accepted else "overridden"
-                            info = reply["service_response"]
-                            if row["state"] != state:
-                                event(logging.INFO, "room_handoff", entity=key, state=state)
-                            row.update(state=state, mode=info.get("mode"), rule=info.get("rule"),
-                                       remaining=info.get("remaining"))
-                        if not accepted:
-                            failures = 0
-                            due = max(due, time.monotonic() + .1)
-                            continue
+                            "source": key, "params": {k: v for k, v in params.items() if k != "entity_id"}})
+                        if (reply or {}).get("service_response", {}).get("accepted") is not True:
+                            raise Problem(502, "The LED Studio integration did not take the frame")
                     else:
                         self.ha("services/light/turn_on", params)
                 except Problem as exc:
@@ -463,6 +448,12 @@ class Playback:
                 except OSError:
                     reason = "failed"
                     event(logging.WARNING, "dreamview_release_failed", entity=key)
+            if key in self.managed:
+                try:
+                    self.ha("services/led_studio/room_release", {"source": key})
+                except Problem as exc:
+                    # The companion returns to the light's effect on its own shortly.
+                    event(logging.WARNING, "room_release_failed", entity=key, reason=exc.msg)
             with self.lock:
                 row["state"] = "stopped" if self.cancel.is_set() else reason
                 self.remaining -= 1
@@ -545,25 +536,20 @@ class Studio:
             if not isinstance(states, list):
                 raise Problem(502, "Invalid states response")
             all_lights = [v for row in states if (v := parse_light(row))]
-            mirrors = {row["attributes"]["led_studio_source"]: row["entity_id"] for row in states
-                       if str(row.get("entity_id", "")).startswith("light.")
-                       and isinstance((row.get("attributes") or {}).get("led_studio_source"), str)}
-            # The home-wide companion accepts original entities. Older installs
-            # expose only per-light mirrors. Check once per discovery or action,
-            # never per animation frame.
+            # Check for the companion once per discovery or action, never per
+            # animation frame. Without a current one, the room still plays but
+            # lights cannot keep saved effects.
             try:
                 services = self.ha("services")
-                shared = any(item.get("domain") == "led_studio"
-                             and {"describe", "control", "room_frame", "publish_effect"}
-                             <= set(item.get("services", {})) for item in services)
+                companion = any(item.get("domain") == "led_studio"
+                                and {"publish_effect", "remove_effect", "control", "room_frame", "room_release"}
+                                <= set(item.get("services", {})) for item in services)
             except (Problem, TypeError, AttributeError):
-                shared = False
+                companion = False
                 event(logging.WARNING, "companion_lookup_failed")
             for d in all_lights:
-                if shared and d["mode"] == "rgb":
-                    d["dashboard"] = d["entity"]
-                elif d["entity"] in mirrors:
-                    d["dashboard"] = mirrors[d["entity"]]
+                if companion and d["mode"] == "rgb":
+                    d["companion"] = True
             lights = [d for d in all_lights if d["mode"] in ("rgb", "white", "dim")]
         except Problem as ex:
             self.last_scan = ex.msg
@@ -614,7 +600,7 @@ class Studio:
 
     def require_idle(self):
         if self.playback_status()["active"]:
-            raise Problem(409, "Stop playback before sending a new scene")
+            raise Problem(409, "The room is playing. Stop playback first.")
 
     def playback(self, body):
         action = body.get("action")
@@ -623,25 +609,8 @@ class Studio:
                 if self.player:
                     self.player.cancel.set()
                 return self.playback_status()
-        if action in ("resume", "release"):
-            key = body.get("entity")
-            with self.applying:
-                player = self.player
-                expected = "overridden" if action == "resume" else "playing"
-                if (self.preview or not player or not isinstance(key, str)
-                        or key not in player.dashboard or player.cancel.is_set()
-                        or not any(row["entity"] == key and row["state"] == expected
-                                   for row in player.status()["tracks"])):
-                    raise Problem(409, "Dashboard playback changed. Refresh and try again.")
-                effect = "Follow room" if action == "resume" else "Manual"
-                if player.dashboard[key] == key:
-                    self.ha("services/led_studio/control", {"source": key, "effect": effect})
-                else:
-                    self.ha("services/light/turn_on", {"entity_id": player.dashboard[key], "effect": effect})
-                event(logging.INFO, "handoff_requested", entity=key, effect=effect)
-                return player.status()
         if action != "start":
-            raise Problem(400, "Expected start, release, resume or stop")
+            raise Problem(400, "Expected start or stop")
         if self.preview:
             raise Problem(403, "Preview only is enabled in app configuration")
         if not self.applying.acquire(False):
@@ -650,18 +619,6 @@ class Studio:
             self.require_idle()
             devices = self.targets_for(body.get("targets"))
             compiled = compile_tracks(body, devices)
-            scene = body.get("scene", "draft")
-            if not isinstance(scene, str) or not 1 <= len(scene) <= 80:
-                raise Problem(400, "Invalid scene identifier")
-            for target in body["targets"]:
-                device = devices[target["entity"]]
-                rule = target.get("rejoin", "manual")
-                if rule not in ("manual", "power", "next", "always", "15", "30", "60"):
-                    raise Problem(400, "Unknown rejoin rule")
-                if target.get("dashboard") and device.get("dashboard") != target["dashboard"]:
-                    raise Problem(409, "Dashboard light changed. Refresh discovery first.")
-                if device.get("dashboard"):
-                    device["policy"] = {"scene": scene, "rejoin": rule}
             self.player = Playback(self.ha, *compiled, devices=devices)
             self.player.start()
             return self.playback_status()
@@ -679,8 +636,10 @@ class Studio:
         if not isinstance(key, str) or not ENTITY.fullmatch(key):
             raise Problem(400, "Choose one Home Assistant light")
         source = next((d for d in self.lights() if d["entity"] == key), None)
-        if not source or source["mode"] != "rgb" or not source.get("dashboard"):
-            raise Problem(409, "Set up the LED Studio integration and refresh discovery")
+        if not source or source["mode"] != "rgb":
+            raise Problem(409, "Choose an original color light")
+        if not source.get("companion"):
+            raise Problem(409, "Install or update the LED Studio integration, then try again")
         if body.get("remove") is True:
             self.ha("services/led_studio/remove_effect", {"source": key, "name": "Studio · " + name.strip()})
             event(logging.INFO, "effect_removed", entity=key)
@@ -691,7 +650,7 @@ class Studio:
         cycle.update(name=name.strip(), period_ms=period)
         self.ha("services/led_studio/publish_effect", {"source": key, "cycle": cycle})
         event(logging.INFO, "effect_published", entity=key)
-        return {"dashboard": source["dashboard"], "name": cycle["name"]}
+        return {"name": cycle["name"]}
 
     def apply(self, body):
         if self.preview:
@@ -723,8 +682,6 @@ class Studio:
                     results.append(dict(entity=key, error="Unknown capabilities"))
                     continue
                 action, params = command(src, devices[key])
-                if devices[key].get("dashboard", key) != key and "effect" in params:
-                    raise Problem(409, "Select Manual and start native effects on the original light")
                 work.append((action, params))
             self.last = time.monotonic()
             event(logging.INFO, "apply_start", requested=len(targets))
@@ -737,15 +694,13 @@ class Studio:
                         results.append(dict(entity=key, sent=True))
                         event(logging.INFO, "govee_datagram_sent", entity=key, action=action)
                         continue
-                    # Snapshots also take manual control from a dashboard effect.
-                    destination = devices[key].get("dashboard", key)
-                    if devices[key].get("dashboard") == key:
+                    if devices[key].get("companion"):
                         manual = {k: v for k, v in params.items() if k != "entity_id"}
                         if action == "turn_off":
                             manual = {"power": "off"}
                         self.ha("services/led_studio/control", {"source": key, "manual": manual})
                     else:
-                        self.ha("services/light/" + action, {**params, "entity_id": destination})
+                        self.ha("services/light/" + action, params)
                     results.append(dict(entity=key, accepted=True))
                     event(logging.DEBUG, "service_accepted", entity=key, action=action,
                           ms=round((time.monotonic()-start)*1000))
