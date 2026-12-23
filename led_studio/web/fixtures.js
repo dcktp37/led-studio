@@ -89,16 +89,19 @@ function manualReason(d){
 }
 function inferredShape(d){
   if(!d)return
-  const title=zigbeeName(d),shape=shapeOf(title||d.model)
-  const kind=shape==='point'&&d.segments?'strip':shape
-  if(title||kind!=='point')return {title,kind,zones:1}
+  const title=zigbeeName(d),layout=layoutOf(title||d.model)||(d.segments?'line':undefined)
+  if(title||layout)return {title,kind:layout?'strip':'point',layout,zones:1}
 }
 function suggestedKind(d){
   return (fixtureLibrary[modelCode(d)]||inferredShape(d))?.kind||null
 }
+// How a new strip starts on the canvas.
+function startLayout(id){
+  const p=profileFor(id),d=lookup(bindings[id])
+  const sku=exactModel(lookup(p.lan)||d)||p.sku||p.suggestedSku||twinModel(d)
+  return (fixtureLibrary[sku]||inferredShape(d))?.layout
+}
 function actualSegments(d){
-  // The wall light shape has exactly three bands.
-  if(fixtureLibrary[modelCode(d)]?.kind==='wall'&&d?.segments?.length!==3)return null
   return d?.segments||null
 }
 function knownRoute(d){

@@ -1,37 +1,40 @@
 'use strict'
 shapes.Devices=shapes.Lights
-const kinds={wall:'Wall light · 3 bands',point:'Single bulb or lamp',strip:'LED strip',bar:'Light bar',tv3:'TV strip · 3 sides',tv4:'TV strip · 4 sides'}
 const fields={x:'Left to right',y:'Top to bottom',diagonal:'Diagonal',radial:'Center outward'}
-const isFrame=k=>k==='tv3'||k==='tv4'
-const corners=['Bottom left','Top left','Top right','Bottom right']
+// A strip whose ends meet goes around something, such as a screen.
+const isLoop=path=>path.length>3&&path[0].every((v,k)=>v===path.at(-1)[k])
+const isFrame=path=>path.length===5&&isLoop(path)&&path.slice(1).every((p,j)=>p.some((v,k)=>v===path[j][k]))
 const center=pts=>[0,1].map(k=>(Math.max(...pts.map(p=>p[k]))+Math.min(...pts.map(p=>p[k])))/2)
 let profiles={}
 try{profiles=JSON.parse(workspaceStore.getItem('deviceProfilesV1')||'{}')}catch{}
+// Older versions had a shape for each kind of light.
+for(const p of Object.values(profiles))if(p.kind!=='point')p.kind='strip'
 function profileFor(id){
 if(profiles[id])return profiles[id]
 const d=data[id]
-return {name:d.name,kind:'point',leds:null,zones:1,corner:0,flip:false,mode:d.mode}}
+return {name:d.name,kind:'point',leds:null,zones:1,flip:false,mode:d.mode}}
 function useProfile(id,p){
 const d=data[id]
-d.icon=p.kind==='wall'?'wall':isFrame(p.kind)?'tv':p.kind==='point'?'Lights':p.kind==='bar'?'floor':'strip'
+d.icon=p.kind==='point'?'Lights':'strip'
 d.name=p.name;d.mode=p.mode
 }
 // A new light must not start with settings that were left behind.
 for(const saved of [profiles,routes])for(const id in saved)if(!bindings[id])delete saved[id]
 for(const id in profiles)useProfile(id,profiles[id])
-function profileSummary(p){if(p.kind==='wall')return 'Wall light · 3 bands';return p.kind==='point'?kinds.point:(p.leds?p.leds+' LEDs':'LED count unset')+' · '+p.zones+(p.zones===1?' zone':' zones')}
-function template(kind,c,s=1){
-const a=kind==='point'?[[0,0]]:kind==='wall'?[[0,-.21],[0,.21]]:kind==='strip'?[[-.17,0],[.17,0]]:kind==='bar'?[[0,.21],[0,-.21]]:[[-.187,.196],[-.187,-.196],[.187,-.196],[.187,.196]]
-if(kind==='tv4')a.push(a[0])
-return translate(a.map(p=>p.map(v=>v*s)),...c)}
+function profileSummary(p){return p.kind==='point'?shapeLabels.point:(p.leds?p.leds+' LEDs':'LED count unset')+' · '+p.zones+(p.zones===1?' zone':' zones')}
+const layouts={
+  line:[[-.17,0],[.17,0]],
+  upright:[[0,.21],[0,-.21]],
+  frame:[[-.187,.196],[-.187,-.196],[.187,-.196],[.187,.196],[-.187,.196]]
+}
 function syncLight(l){
-let p=profileFor(l.id),old=l.kind||(l.path.length>1?'strip':'point')
-if(old!==p.kind){
-let pos=center(l.path)
-l.path=template(p.kind,pos,state.lights.length<4?1:.64)
+const p=profileFor(l.id)
+if((l.path.length>1)!==(p.kind==='strip')){
+const path=p.kind==='point'?[[0,0]]:layouts[startLayout(l.id)]||layouts.line,size=state.lights.length<4?1:.64
+l.path=translate(path.map(point=>point.map(v=>v*size)),...center(l.path))
 l.pathRatio=board.clientHeight?board.clientWidth/board.clientHeight:1.6
 }
-l.kind=p.kind;l.name=p.name;l.leds=p.leds;l.zones=p.zones;l.flip=p.flip;l.corner=p.corner
+l.kind=p.kind;l.name=p.name;l.leds=p.leds;l.zones=p.zones;l.flip=p.flip
 if(p.kind==='point')l.lengthMode=false
 }
 function fieldAt(pt,w,h){
@@ -64,21 +67,10 @@ if(Math.max(...next.flat().map(Math.abs))<.03)return
 record();l.path=translate(next.map(pair=>pair.map(v=>v/f)),...c);l.pathRatio=r;paint();toolbar()
 
 }
-function orderedPath(l,pts){
-if(l.kind!=='tv4'||!l.corner)return pts
-let a=pts.slice(0,4),k=l.corner
-return [...a.slice(k),...a.slice(0,k+1)]}
-function diagram(p,d){
-if(p.kind==='wall'){
-const colors=['#9a87ff','#eb85e8','#ffb16d']
-return '<svg viewBox="0 0 280 104" role="img" aria-label="Wall light, three horizontal bands"><rect x="120" y="5" width="40" height="94" rx="6" fill="#252636" stroke="#525267"/>'+
-  '<path d="M126 10v7m4-7v7m4-7v7m4-7v7m4-7v7m4-7v7m4-7v7m4-7v7" stroke="#67667b"/>'+
-  colors.map((_,j)=>{const z=p.flip?2-j:j;return '<rect x="123" y="'+(21+j*25)+'" width="34" height="23" rx="3" fill="'+colors[z]+'"/><text x="140" text-anchor="middle" style="fill:#18121d;font:bold 12px system-ui" y="'+(37+j*25)+'">'+(z+1)+'</text>'}).join('')+'</svg>'
-}
-if(p.kind==='point')return '<span class="smallSymbol">'+icon(['strip','tv','wall','floor'].includes(d.icon)?'Lights':d.icon)+'</span>'
-let pts=p.kind==='strip'?[[22,52],[258,52]]:p.kind==='bar'?[[140,89],[140,15]]:[[65,86],[65,18],[215,18],[215,86]]
-if(p.kind==='tv4')pts.push(pts[0])
-pts=orderedPath(p,pts);if(p.flip)pts.reverse()
+function diagram(p,d,layout){
+if(p.kind==='point')return '<span class="smallSymbol">'+icon(d.icon==='strip'?'Lights':d.icon)+'</span>'
+const pts={upright:[[140,89],[140,15]],frame:[[65,86],[65,18],[215,18],[215,86],[65,86]]}[layout]||[[22,52],[258,52]]
+if(p.flip)pts.reverse()
 let count=Math.max(1,Math.min(p.leds||42,100)),str=''
 for(let j=0;j<count;j++){
 let t=(j+.5)/count,[x,y]=linePoint(pts,t),zone=Math.floor(t*p.zones),hue=p.zones===1?266:250+141*zone/(p.zones-1)
@@ -184,12 +176,12 @@ function scanCard({lan,device,saved,review},i){
   const address=lan?lan.ip+' · '+lan.name.split(' · ').pop():device.entity
   const select=lan?'scanAction('+i+',true)':'homeScanAction('+directory.indexOf(lookup(device.entity))+')'
   const action=review!=null?'Review':saved!=null?placementLabel(saved):'Add to layout'
-  const map=p.kind==='point'?(modeNames[device.mode]||'Single color'):p.kind==='wall'?'3 bands':p.zones===1?kinds[p.kind]:p.zones+' zones'
+  const map=p.kind==='point'?(modeNames[device.mode]||'Single color'):p.zones===1?shapeLabels.strip:p.zones+' zones'
   return '<article class="card scanRow">'+
     '<button class="scanPick" aria-label="'+esc(action+' · '+name)+'" onclick="'+select+'">'+
       '<span class="scanTitle"><strong>'+esc(name)+'</strong><small class="power">'+power+'</small></span>'+
       '<small>'+esc(info)+'</small><small>'+esc(address)+'</small>'+
-      '<span class="mapView" data-kind="'+esc(p.kind)+'">'+diagram(p,{icon:'Lights'})+'</span>'+
+      '<span class="mapView" data-kind="'+esc(p.kind)+'">'+diagram(p,{icon:'Lights'},spec?.layout)+'</span>'+
       '<small>Shape preview · '+esc(map)+(review!=null?' · Possible duplicate':'')+'</small></button>'+
     '<div class="scanActions">'+
       (!lan||workspace.preview?'':'<button class="bare lanTest" data-index="'+i+'" onclick="testLan('+i+')" '+(lanPlaying(lan)||busy||starting?'disabled':'')+'>Test</button>')+
@@ -251,15 +243,14 @@ ${recognized?'<p id="autoNote">'+(localKey(active)?'Controlled directly over Gov
 <small>${esc(routeName(routed(id)))} · Shared by every design</small>
 <label for="source" class="field">Control path</label><select id="source">${opts(choices,active)}</select>
 <small id="routeHint"></small>
-<div class="line shapeHeading"><b>Fixture shape</b><small id="modelHint"></small></div>
+<div class="line shapeHeading"><b>Shape</b><small id="modelHint"></small></div>
 <input type="hidden" id="kind" value="${esc(p.kind)}">
 <div id="shapeGrid">${shapeChoices()}</div>
-<div id="counts"><div id="dimensions"><div class="chooser">
+<div id="counts"><div class="chooser">
 <div><label class="field" for="countL">Physical LEDs</label><input id="countL" type="number" inputmode="numeric" min="1" max="10000" value="${p.leds||''}" placeholder="Unknown"></div>
 <div><label class="field" for="zones">Sample zones</label><input id="zones" type="number" inputmode="numeric" min="1" max="10000" value="${p.zones}" required></div></div>
 <div class="line"><button class="bare" type="button" id="whole">One color</button><button type="button" id="per" class="bare">Per LED</button></div>
-</div><small id="explain"></small>
-<div id="cornerBox"><label for="corner" class="field">Start corner</label><select id="corner">${opts(corners,p.corner)}</select></div>
+<small id="explain"></small>
 <label class="field"><input type="checkbox" id="flip" ${p.flip?'checked':''}> Reverse zone order</label></div>
 <div id="outputFields" hidden>
 <label class="field" for="sendMode">Physical output</label>
@@ -297,22 +288,20 @@ $('source').onchange=()=>{
 }
 function read(){
 let kind=$('kind').value,mode=$('cap').value
-return {kind,name:$('nickname').value.trim(),mode,leds:kind==='point'||kind==='wall'?null:+$('countL').value||null,zones:kind==='point'||mode!=='rgb'?1:kind==='wall'?3:+$('zones').value||1,corner:kind==='tv4'?+$('corner').value:0,flip:$('flip').checked}}
+return {kind,name:$('nickname').value.trim(),mode,leds:kind==='point'?null:+$('countL').value||null,zones:kind==='point'||mode!=='rgb'?1:+$('zones').value||1,flip:$('flip').checked}}
 function refresh(){
 let a=read(),hidden=a.kind==='point'
 $('routeHint').textContent=localKey($('source').value)?'Direct LAN only. No automatic fallback.':d.mode==='rgb'?(matching.length?'Choose a local light only if you can confirm its identity.':'No matching LAN controller available.'):''
 $('error').textContent=''
-const wall=a.kind==='wall'
 for(const button of buttons)button.setAttribute('aria-pressed',button.dataset.shape===a.kind)
-$('counts').hidden=hidden;$('dimensions').hidden=wall
-$('countL').disabled=hidden||wall;$('zones').disabled=hidden||wall||a.mode!=='rgb'
+$('counts').hidden=hidden
+$('countL').disabled=hidden;$('zones').disabled=hidden||a.mode!=='rgb'
 outputs?.refreshOutputs(a)
 if($('outputFields').hidden)$('pickZone').disabled=true
 if(a.mode!=='rgb')$('zones').value=1
 $('per').disabled=!a.leds||a.mode!=='rgb'
-$('cornerBox').hidden=a.kind!=='tv4'
-$('deviceMap').innerHTML=diagram(a,d)
-$('explain').textContent=wall?'Three bands. The ribbed end is the top. Rotate the fixture in Studio.':a.zones>1?'Each zone samples the canvas at its own position.'+(localKey($('source').value)&&!fixtureLibrary[exactModel(lookup($('source').value))||p.sku]?.stream?' It is not known if this model takes several colors over LAN. If it ignores them, choose One color.':''):'All LEDs share one color.'}
+$('deviceMap').innerHTML=diagram(a,d,startLayout(id))
+$('explain').textContent=a.zones>1?'Each zone samples the canvas at its own position.'+(localKey($('source').value)&&!fixtureLibrary[exactModel(lookup($('source').value))||p.sku]?.stream?' It is not known if this model takes several colors over LAN. If it ignores them, choose One color.':''):'All LEDs share one color.'}
 $('profile').oninput=e=>{if(e.target.id==='zones')auto=false;if(auto&&e.target.id==='countL')$('zones').value=$('countL').value||1;refresh()}
 $('whole').onclick=()=>{auto=false;$('zones').value=1;refresh()}
 $('per').onclick=()=>{auto=true;$('zones').value=$('countL').value;refresh()}

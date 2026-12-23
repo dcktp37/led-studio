@@ -3,21 +3,24 @@
 // from public lists. The rules below turn a name into a shape. Nothing here
 // depends on who owns the light.
 
-// The first match wins. A name that matches nothing is drawn as a bulb. Panels,
-// curtains and pairs of bars are drawn as a line, in the order of their colors.
+// The first match wins. A name that matches nothing is a point. Panels,
+// curtains and pairs of bars are strips, in the order of their colors.
 // LED controllers are strips because that is what people connect to them.
-const shapeRules=[
-  ['tv3',/play gradient lightstrip \d\d\b/i],
-  ['tv4',/\btv (?:led )?(?:backlight|strip|lightstrip)/i],
-  ['strip',/light bars\b/i],
-  ['bar',/floor lamp|light ?bar\b|light tube|led bar\b|\bsigne\b/i],
-  ['strip',/strip|\bflex\b|led tape|\brope\b|\bneon\b|string (?:light|downlight)|light string|\bfestavia\b/i],
-  ['strip',/permanent (?:outdoor )?lights|curtain light|\bnet lights|icicle|lightwall|copper wire|garland/i],
-  ['strip',/light panels|panel lights|\bglide\b/i],
-  ['strip',/(?:led|light|rgb\S*|pixel|music|multicolor)[ -]controller|led (?:\S+ )?driver/i]
+//
+// There are two shapes: a point and a strip. The layout only decides how a new
+// strip starts on the canvas. The user can stretch, turn and bend every strip.
+const layoutRules=[
+  ['frame',/play gradient lightstrip \d\d\b/i],
+  ['frame',/\btv (?:led )?(?:backlight|strip|lightstrip)/i],
+  ['line',/light bars\b/i],
+  ['upright',/floor lamp|light ?bar\b|light tube|led bar\b|\bsigne\b/i],
+  ['line',/strip|\bflex\b|led tape|\brope\b|\bneon\b|string (?:light|downlight)|light string|\bfestavia\b/i],
+  ['line',/permanent (?:outdoor )?lights|curtain light|\bnet lights|icicle|lightwall|copper wire|garland/i],
+  ['line',/light panels|panel lights|\bglide\b/i],
+  ['line',/(?:led|light|rgb\S*|pixel|music|multicolor)[ -]controller|led (?:\S+ )?driver/i]
 ]
-function shapeOf(name){
-  return shapeRules.find(([,rule])=>rule.test(name||''))?.[0]||'point'
+function layoutOf(name){
+  return layoutRules.find(([,rule])=>rule.test(name||''))?.[0]
 }
 
 // Details that no list of names has.
@@ -32,20 +35,20 @@ function shapeOf(name){
 //             more than 20, it gets 10. A model without a number gets a single
 //             color.
 //   title     For models that library.js does not have.
-//   kind      If the name does not give the right shape.
+//   layout    If the name does not give the right one.
 //   zones     Preview zones, if the default below does not fit.
 //   beads     Draw one dot per zone, for lights with separate bulbs.
 //   separate  Give each color its own segment instead of blending them.
 const goveeDetails={
   // Lamps and wall lights
-  H7075:{title:'Outdoor wall light',kind:'wall',stream:10},
-  H6022:{kind:'bar'},
+  H7075:{title:'Outdoor wall light',layout:'upright',stream:10},
+  H6022:{layout:'upright'},
   H6072:{stream:10},
   H6076:{stream:14},
   H6079:{title:'Floor Lamp Pro',stream:10},
-  H8022:{kind:'bar',stream:15},
+  H8022:{layout:'upright',stream:15},
   H8072:{title:'Floor Lamp',stream:15},
-  H60A1:{kind:'strip',stream:13},
+  H60A1:{layout:'line',stream:13},
   // TV backlights
   H6167:{stream:10},
   H6168:{title:'TV Backlight',stream:20},
@@ -93,16 +96,16 @@ const goveeDetails={
   // Outdoor lights
   H702A:{stream:15,beads:true},
   H7039:{zones:45,stream:10,beads:true},
-  H7053:{title:'Outdoor Ground Lights',kind:'strip',zones:30,stream:10,beads:true},
-  H7057:{kind:'strip',stream:4,beads:true},
-  H7058:{kind:'strip',stream:6,beads:true},
+  H7053:{title:'Outdoor Ground Lights',layout:'line',zones:30,stream:10,beads:true},
+  H7057:{layout:'line',stream:4,beads:true},
+  H7058:{layout:'line',stream:6,beads:true},
   H70B1:{stream:10},
   H70BC:{stream:20,zones:20,separate:true},
   H70C4:{stream:10},
   H70C5:{stream:10},
   H70C7:{stream:10},
   H70C9:{stream:20},
-  H8057:{kind:'strip',stream:4,beads:true},
+  H8057:{layout:'line',stream:4,beads:true},
   H80C4:{stream:10},
   H80C5:{stream:10}
 }
@@ -110,9 +113,9 @@ const goveeDetails={
 const fixtureLibrary=Object.create(null)
 for(const sku of Object.keys({...goveeNames,...goveeDetails})){
   const {title=goveeNames[sku],...details}=goveeDetails[sku]||{}
-  const kind=details.kind||shapeOf(title)
-  const zones=kind==='wall'?3:details.beads&&details.stream||Math.min(details.stream||1,16)
-  fixtureLibrary[sku]={title,kind,zones,...details}
+  const layout=details.layout||layoutOf(title)
+  const zones=details.beads&&details.stream||Math.min(details.stream||1,16)
+  fixtureLibrary[sku]={title,kind:layout?'strip':'point',layout,zones,...details}
 }
 // Zigbee lights by model ID. Makers that share an ID also need their name.
 // Every light on this list takes one color, so only the name and shape help.

@@ -13,7 +13,7 @@ function editor(){
     style:{setProperty:noop},classList:{toggle:noop},clientWidth:360,clientHeight:220,
     querySelector:()=>({classList:{toggle:noop}}),querySelectorAll:()=>[],
     getContext:()=>({createImageData:()=>({})}),parentNode:{},addEventListener:noop,
-    showModal(){this.open=true}, close(){this.open=false},select:noop,focus:noop
+    showModal(){this.open=true}, close(){this.open=false},select:noop,focus:noop,replaceChildren:noop
   })
   const get = id=>{
     if(!elements.has(id))elements.set(id,make())
@@ -338,21 +338,25 @@ async function effects(){
   assert.match(app.get('transport').innerHTML,/&lt;example&gt;/)
   // Compare real output packets against exact field samples, not the fixture's name.
   assert.equal(app.run("suggestedKind({name:'Front Light'})"), null)
-  assert.equal(app.run("suggestedKind({model:'Outdoor Wall Light H7075'})"), 'wall')
+  assert.equal(app.run("suggestedKind({model:'Outdoor Wall Light H7075'})"), 'strip')
   assert.equal(app.run("suggestedKind({model:'H70750'})"), null)
   app.run(`
     const testLight=state.lights[0], p=profiles[testLight.id]
-    Object.assign(p,{kind:'wall',zones:3})
+    Object.assign(p,{kind:'strip',zones:3})
     useProfile(testLight.id,p)
     syncLight(testLight,false)
+    // A strip without a known model starts as a horizontal line.
+    const flat=testLight.path[0][1]===testLight.path[1][1]
+    testLight.path=[[.5,.29],[.5,.71]]
     state.field='y'
     state.motion=optionsFor(0)
     state.colors=effectStops(0)
     const samples=()=>[0,1,2].map(z=>output(0,z).c)
     const initialBands=samples()
   `)
+  assert.equal(app.run('flat'),true)
   assert.equal(app.run("new Set(initialBands).size"),3)
-  assert.equal(app.run("initialBands[0]===colorAt(state.motion,.5,.29+.42*(.16+.84/6))"),true)
+  assert.equal(app.run("initialBands[0]===colorAt(state.motion,.5,.29+.42/6)"),true)
   assert.equal(app.run("p.sampleZone=2;output(0).c===initialBands[2]"),true)
   assert.equal(app.run("p.flip=true;syncLight(testLight);output(0).c===initialBands[0]"),true)
   app.run("delete p.sampleZone;p.flip=false;syncLight(testLight);adjustLight(0,'turn')")
@@ -390,21 +394,19 @@ async function effects(){
       Object.assign(p,before);lanLights=[];syncLight(testLight,false)
       return target
     }
-    state.field='y'
-    const lamp=model('H6076','bar',16)
-    state.field='x'
+    const lamp=model('H6076','strip',16)
   `)
   // Known models get as many colors as they can show along their length.
   assert.equal(app.run('lamp.zones'),14)
   assert.equal(app.run('lamp.frames.every(f=>f.length===14)'),true)
   assert.equal(app.run("new Set(lamp.frames[0].map(c=>c.join())).size>8"),true)
-  assert.equal(app.run("model('H6076','bar',5).zones"),5)
-  assert.equal(app.run("model('H7075','wall',3).zones"),10)
+  assert.equal(app.run("model('H6076','strip',5).zones"),5)
+  assert.equal(app.run("model('H7075','strip',10).zones"),10)
   // Where a light sits decides whether its colors differ, so there is no switch.
   const spread=place=>app.run(`(()=>{
     lanLights=[{entity:p.lan,name:'Direct',model:'H6076',mode:'rgb',available:true}]
     const saved={...p},path=testLight.path,field=state.field
-    Object.assign(p,{kind:'bar',zones:14});syncLight(testLight,false)
+    Object.assign(p,{kind:'strip',zones:14});syncLight(testLight,false)
     testLight.path=${JSON.stringify(place)};state.field='x'
     const frame=direct().frames[0]
     Object.assign(p,saved);lanLights=[];syncLight(testLight,false)
@@ -418,7 +420,8 @@ async function effects(){
   const library=plain(app.run('fixtureLibrary'))
   for(const [sku,spec] of Object.entries(library)){
     assert.match(sku,/^[BHR][A-Z0-9]{4}$/)
-    assert.ok(spec.title&&['point','wall','bar','strip','tv4'].includes(spec.kind),sku)
+    assert.ok(spec.title&&spec.kind===(spec.layout?'strip':'point'),sku)
+    assert.ok([undefined,'line','upright','frame'].includes(spec.layout),sku)
     assert.ok(spec.stream===undefined||spec.stream>=2&&spec.stream<=80,sku)
     assert.equal(spec.kind!=='point'||spec.zones===1,true,sku)
     const target=plain(app.run(`model('${sku}','${spec.kind}',${spec.zones})`))
@@ -434,10 +437,10 @@ async function effects(){
     assert.ok(library[sku].stream<=count,sku)
   }
   // The names in library.js come from public lists. The rules must still fit.
-  for(const [kind,skus] of Object.entries({
-    point:'H6006 H60A0 H601A H6051 H7060 H1310 R14B1',bar:'H6072 H6076 H16B0 H8022 H6042',
-    strip:'H6110 H6143 H61A8 H6046 H6061 H610B H705A H702B H70D1 H60A1 R618D',tv4:'H6167 H6199 H2A40 H6182',wall:'H7075'
-  }))for(const sku of skus.split(' '))assert.equal(library[sku]?.kind,kind,sku)
+  for(const [layout,skus] of Object.entries({
+    point:'H6006 H60A0 H601A H6051 H7060 H1310 R14B1',upright:'H7075 H6072 H6076 H16B0 H8022 H6042',
+    line:'H6110 H6143 H61A8 H6046 H6061 H610B H705A H702B H70D1 H60A1 R618D',frame:'H6167 H6199 H2A40 H6182'
+  }))for(const sku of skus.split(' '))assert.equal(library[sku]?.layout||library[sku]?.kind,layout,sku)
   // The same Zigbee light can come from ZHA, a Hue bridge or Zigbee2MQTT.
   const zigbee=(model,manufacturer)=>plain(app.run(`(d=>[zigbeeName(d)||null,suggestedKind(d)])(${JSON.stringify({model,manufacturer})})`))
   assert.match(zigbee('LCA001','Signify Netherlands B.V.')[0],/^Hue white and color/i)
@@ -457,17 +460,26 @@ async function effects(){
   assert.equal(app.run("model('H707C','strip',24).zones"),10)
   assert.equal(app.run("model('H9999','strip',12).zones"),10)
   assert.equal(app.run("model('H9999','strip',5).zones"),5)
-  assert.equal(app.run("model('H6076','bar',16,{sampleZone:2}).zones"),14)
-  assert.equal(app.run("model('H6076','bar',1).zones"),undefined)
+  assert.equal(app.run("model('H6076','strip',16,{sampleZone:2}).zones"),14)
+  assert.equal(app.run("model('H6076','strip',1).zones"),undefined)
   assert.equal(app.run('zoned.alias'),'light.wall')
   assert.equal(app.run('zoned.zones'),3)
   assert.equal(app.run('zoned.frames.every((f,j)=>f.every((c,z)=>c.join()===packets.targets[z].frames[j].join()))'),true)
   app.run("delete p.lan;delete p.zoneLinks")
   app.run("state.motion=null;state.field='x';state.colors=[{x:0,c:'#000000'},{x:1,c:'#ffffff'}]")
   assert.equal(app.run("samples().every((c,z)=>c===sample(lightMap(testLight,0).position(z)[0]))"),true)
-  app.run("p.kind='tv4';p.corner=1;p.zones=12;syncLight(testLight);const tvMap=lightMap(testLight,0)")
-  assert.equal(app.run("dist(tvMap.at(0),testLight.path[1])<1e-9"),true)
+  // A strip can go around a screen. Mirror and rotate move its first LED.
+  app.run("p.zones=12;testLight.path=[[.3,.7],[.3,.3],[.7,.3],[.7,.7],[.3,.7]];syncLight(testLight);const tvMap=lightMap(testLight,0)")
+  assert.equal(app.run("isFrame(testLight.path)"),true)
+  assert.equal(app.run("dist(tvMap.at(0),tvMap.at(1))<1e-9"),true)
   assert.equal(app.run("p.flip=true;syncLight(testLight);dist(tvMap.position(0),lightMap(testLight,0).position(11))<1e-9"),true)
+  app.run("adjustLight(0,'turn');adjustLight(0,'turn')")
+  assert.equal(app.run("isFrame(testLight.path)&&dist(testLight.path[0],[.7,.3])<1e-9"),true)
+  app.run("adjustLight(0,'mirror')")
+  assert.equal(app.run("isFrame(testLight.path)&&dist(testLight.path[0],[.3,.3])<1e-9"),true)
+  // Removing the last point leaves the bottom open.
+  app.run("selected=testLight.id;activeBend=4;deleteBend()")
+  assert.equal(app.run("testLight.path.length===4&&!isLoop(testLight.path)"),true)
   const sends=calls.length
   // Simulate two identical wall lights and four local controllers.
   workspace={rev:0,data:{},preview:true}
@@ -483,14 +495,16 @@ async function effects(){
     directory.push({...directory[0],entity:'light.side',lanKey:'govee.side'})
     reconcileFixtures()
   `)
-  assert.equal(app.run('placed.kind'),'wall')
-  assert.equal(app.run('placed.zones'),3)
+  assert.equal(app.run('placed.kind'),'strip')
+  assert.equal(app.run('placed.path[0][0]===placed.path[1][0]&&placed.path[0][1]>placed.path[1][1]'),true)
+  assert.equal(app.run('placed.zones'),10)
   assert.equal(app.run('dist(center(placed.path),original)<1e-8'),true)
   assert.equal(app.run('routed(placed.id)'),'light.wall')
   assert.equal(app.run('fixtureList().length'),5)
   app.run("updateLayout(fixtureList().filter(d=>d.entity!==bindings[placed.id]).map(device=>({device,checked:true})))")
-  assert.equal(app.run("state.lights.map(l=>l.kind).join()"),'wall,wall,strip,strip,tv4')
-  assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'3,3,1,10,10')
+  assert.equal(app.run("state.lights.map(l=>l.kind).join()"),'strip,strip,strip,strip,strip')
+  assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'10,10,1,10,10')
+  assert.equal(app.run("state.lights.map(l=>l.path.length).join()"),'2,2,2,2,5')
   assert.equal(app.run("outputLinks().links.map(t=>t.entity).join()"),'light.wall,govee.side,govee.roof,govee.strip,govee.tv')
   app.run(`
     lanLights.push(lan('H7075','front'))
@@ -526,9 +540,7 @@ async function effects(){
   assert.equal(app.get('other').innerHTML.match(/class="card scanRow"/g).length,4)
   const scanHtml=app.get('other').innerHTML
   assert.doesNotMatch(scanHtml,/>Door</)
-  assert.equal(scanHtml.match(/data-kind="strip"/g).length,2)
-  assert.equal(scanHtml.match(/data-kind="wall"/g).length,1)
-  assert.equal(scanHtml.match(/data-kind="tv4"/g).length,1)
+  assert.equal(scanHtml.match(/data-kind="strip"/g).length,4)
   assert.match(app.get('other').innerHTML,/LED Strip Light M1 · H61E0/)
   assert.equal(app.run('placed.kind'), 'strip')
   assert.equal(app.run('placed.zones'),10)
@@ -550,7 +562,7 @@ async function effects(){
   app.run("scanAction(0,true)")
   assert.equal(app.run("selected===id&&page==='Studio'&&state.lights.length===3"),true)
   app.run("scanAction(2)")
-  assert.equal(app.run("state.lights.at(-1).kind"),'tv4')
+  assert.equal(app.run("isFrame(state.lights.at(-1).path)"),true)
   assert.equal(app.run("state.lights.at(-1).zones"),10)
   assert.equal(app.run("profiles[id].manualShape=true;profiles[id].zones=7;reconcileFixtures();profiles[id].zones"),7)
   assert.equal(calls.length,sends)
@@ -586,7 +598,7 @@ async function effects(){
   assert.match(manual(),/^tv: Same light as TV lights · GoveeLife\|tv_2: No LAN reply/)
   app.run("tv.available=true;lanLights=[{entity:'govee.tv',name:'Govee H6199 · 5241',ip:'10.0.0.2',model:'H6199',mode:'rgb',available:true}]")
   assert.equal(app.run("scanned()"),'light.tv_2,light.bulb')
-  assert.match(app.run("scanCard(scanInventory().entries[0],0)"),/TV lights.*Govee LAN.*data-kind="tv4"/)
+  assert.match(app.run("scanCard(scanInventory().entries[0],0)"),/TV lights.*Govee LAN.*data-kind="strip"/)
   app.run("lanLights=[]")
   // Two lights of one model are two lights, whichever integration reports them.
   app.run(`directory.push(home('porch','Porch','Hubitat',{model:'Govee v2 Color Lights 3 Driver'}),
@@ -598,9 +610,9 @@ async function effects(){
   app.run("native.hidden=true")
   assert.equal(app.run("scanned()"),'light.tv,light.bulb')
   app.run("native.hidden=false")
-  assert.match(app.run("scanCard({device:tv},0)"),/data-kind="tv4"/)
+  assert.match(app.run("scanCard({device:tv},0)"),/data-kind="strip"/)
   app.run("updateLayout([{device:tv,checked:true}])")
-  assert.equal(app.run("state.lights[0].kind+state.lights[0].zones"),'tv41')
+  assert.equal(app.run("state.lights[0].kind+state.lights[0].zones+isFrame(state.lights[0].path)"),'strip1true')
   assert.equal(app.run("routed(state.lights[0].id)"),'light.tv')
   // A saved light that Home Assistant removed is no longer offered.
   assert.equal(app.run("myDevices().length"),1)

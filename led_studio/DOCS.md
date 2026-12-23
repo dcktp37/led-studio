@@ -106,7 +106,7 @@ Protocol references include [Govee LAN Control](https://app-h5.govee.com/user-ma
 
 1. Start the app and select **Open web UI**. The first screen shows how many color lights were found and available, plus the total linked to this layout. Discovery sends no light commands.
 2. Select **Scan lights** on the empty canvas and tap one color light you can see. For a missing light, use **Choose manually** and select **Update layout**. If a fixture appears through several integrations, select only one. Avoid adding both a group and its members.
-3. Known models get a profile automatically. Drag the light into place. Use **Advanced settings** to change its shape, optional LED count or wiring direction. A TV backlight can wrap three or four sides. Each numbered zone samples its own position. A single Home Assistant entity receives one color at a time.
+3. Known models get a profile automatically. Drag the light into place. Use **Advanced settings** to change its shape, optional LED count or wiring direction. A strip can bend around a corner or a screen. Each numbered zone samples its own position. A single Home Assistant entity receives one color at a time.
 4. In **Studio**, drag the fixture, choose a palette, lower the brightness and choose **Save**. Reopen it under **Saved**. Photos stay in the browser where you chose them. The app shares rooms and effects across sessions, so edit in one window at a time.
 5. When ready to send commands, open the app's **Configuration** tab, disable `preview_only`, save, restart and reopen the UI. Choose **Play room**, check the light, then choose **Stop**. Re-enable preview and restart to block further output.
 
@@ -119,36 +119,38 @@ The palette is one gradient shared by all lights without a fixed color. The dots
 - **Brightness** scales each light’s own level. A light set to 50% with brightness at 82% receives 41%.
 - **Speed** controls motion. **Pattern repetitions** changes how many times the pattern fits across the layout. **Background visibility** affects only the editor preview.
 
-For an upright wall light try **Top to bottom**. With a horizontal rainbow, all three bands sample the same column. **One output** means the whole light gets a single color per update. The three numbered swatches show what the canvas samples at each band.
+For an upright strip try **Top to bottom**. With a horizontal rainbow, all of its zones sample the same column. **One output** means the whole light gets a single color per update. The numbered swatches show what the canvas samples at each zone.
 
 ## Map a fixture to the canvas
 
-Tap a light in Studio, then **Shape** to review its diagram. Manual adjustments are under **Advanced settings**. A profile is shared everywhere the light is used. Placement and rotation stay with each room or effect. A read-only registry lookup checks model, controller identifiers and device membership. Known models replace default bulb profiles in place. Custom paths, manual routes and explicit segment assignments take precedence.
+Tap a light in Studio, then **Shape** to review its diagram. Manual adjustments are under **Advanced settings**. A profile is shared everywhere the light is used. Placement and rotation stay with each room or effect. A read-only registry lookup checks model, controller identifiers and device membership. Known models replace the default point in place. Custom paths, manual routes and explicit segment assignments take precedence.
 
-LED Studio has a built-in library that gives each light a name and a shape:
+There are two shapes:
+
+- **Point**: one spot, one color. Use it for bulbs, spotlights and most lamps.
+- **Strip**: any light with a length, such as an LED strip, light bar, upright lamp or TV backlight. Set the number of zones, then shape it on the canvas:
+  - Drag an end to change the length or angle.
+  - Tap **+** to add a bend and drag it into place. Select a point and use the minus button to remove it.
+  - A strip that goes around a screen keeps its corners square while you drag them. Remove its last point if the bottom is open.
+  - The dot with the **1** is the start. If yours starts at another corner, use **Mirror** under **Layout** or rotate it twice. **Reverse zone order** changes the direction.
+
+LED Studio has a built-in library that gives each light a name, a shape and a starting position, such as upright or around a screen:
 
 - **Govee**: more than 350 models.
 - **Zigbee**: more than 700 color lights from many brands, whether they reach Home Assistant through ZHA, deCONZ, Zigbee2MQTT or a Hue bridge.
-- **Other lights** get a shape if their model name describes one, such as "light strip". Everything else starts as a bulb.
+- **Other lights** get a shape if their model name describes one, such as "light strip". Everything else starts as a point.
 
 These Govee models take several colors over Govee LAN, so each part of the light shows the part of the canvas under it:
 
-| Shape | Several colors over LAN |
-| --- | --- |
-| Wall light, three bands | H7075 |
-| Upright lamp | H6072, H6076, H6079, H8022, H8072 |
-| TV backlight, four sides | H6167, H6168 |
-| Line | H6046, H6047, H6048, H6056, H6061, H6062, H6065, H6066, H6067, H606A, H60A1, H610A, H612C, H618C, H619A, H619B, H619C, H619D, H619E, H619Z, H61A0, H61A1, H61A2, H61A3, H61A5, H61B3, H61C2, H61C3, H61C5, H61D5, H61E0, H61E1, H61E6, H61F2, H6609, H702A, H7039, H7053, H7057, H7058, H70B1, H70BC, H70C4, H70C5, H70C7, H70C9, H8057, H80C4, H80C5 |
+H6046, H6047, H6048, H6056, H6061, H6062, H6065, H6066, H6067, H606A, H6072, H6076, H6079, H60A1, H610A, H612C, H6167, H6168, H618C, H619A, H619B, H619C, H619D, H619E, H619Z, H61A0, H61A1, H61A2, H61A3, H61A5, H61B3, H61C2, H61C3, H61C5, H61D5, H61E0, H61E1, H61E6, H61F2, H6609, H702A, H7039, H7053, H7057, H7058, H7075, H70B1, H70BC, H70C4, H70C5, H70C7, H70C9, H8022, H8057, H8072, H80C4, H80C5.
 
 Other Govee models start with one color, because no source says that they accept several over LAN. Zigbee lights always show one color at a time.
 
-Names come from the list that Govee publishes, from homebridge-govee and from the library behind Zigbee2MQTT. Color counts come from Govee's own apps, as collected by govee-toolkit, and from the device list of SignalRGB. If they disagree, LED Studio uses the lower number, because a light can ignore a packet with too many colors. Listed models never get more than their number, even if you set more zones. Other models never get more than 10. H6076 was confirmed on a real lamp. Most others have not been yet. H7057 and H70C4 were tested by the author of govee-toolkit. Panels, curtains and pairs of light bars are drawn as a line in the order of their colors. Bend the line to match your installation. Ceiling lights, projectors and sets of spotlights are drawn as a bulb.
+Names come from the list that Govee publishes, from homebridge-govee and from the library behind Zigbee2MQTT. Color counts come from Govee's own apps, as collected by govee-toolkit, and from the device list of SignalRGB. If they disagree, LED Studio uses the lower number, because a light can ignore a packet with too many colors. Listed models never get more than their number, even if you set more zones. Other models never get more than 10. H6076 was confirmed on a real lamp. Most others have not been yet. H7057 and H70C4 were tested by the author of govee-toolkit. Panels, curtains and pairs of light bars are strips in the order of their colors. Bend them to match your installation. Ceiling lights, projectors and sets of spotlights are points.
 
-These are editable sampling defaults except for the fixed wall light. They do not measure the installed LEDs or prove independent hardware control. Actual compatible segment entities take precedence on the Home Assistant route. If the integration omits model information or the template API is restricted, choose the shape manually.
+These are editable sampling defaults. They do not measure the installed LEDs or prove independent hardware control. Actual compatible segment entities take precedence on the Home Assistant route. If the integration omits model information or the template API is restricted, choose the shape manually.
 
-A Govee H7075 appears as **Wall light**. The ribbed end marks the top of the housing. Numbering starts at the first illuminated band below it. Tap **↻ 90°** to rotate or drag an endpoint to match the mounting angle and size. Use **Reverse zone order** to swap the order of the outputs without moving the housing. For a TV, select three or four sides and match the start corner and direction to the installation.
-
-Try **Rainbow**, select the light and tap **Gradient · Left to right** to change the field to **Top to bottom**. All points in one column of a horizontal rainbow see the same color. A vertical sweep shows different colors along an upright wall light. The numbered swatches follow the animation. Use **Follow palette** if the fixture has a fixed color. Use the shared palette under **Layout** for spatial sampling.
+Try **Rainbow**, select the light and tap **Gradient · Left to right** to change the field to **Top to bottom**. All points in one column of a horizontal rainbow see the same color. A vertical sweep shows different colors along an upright strip. The numbered swatches follow the animation. Use **Follow palette** if the fixture has a fixed color. Use the shared palette under **Layout** for spatial sampling.
 
 ### Physical output
 
@@ -156,7 +158,7 @@ Govee LAN lights always get the colors of their zones. For lights in Home Assist
 
 - **One color · blend all zones** averages the RGB samples for one light. Large strips use up to 128 evenly spaced samples for the blend.
 - **One color · follow one zone** sends the chosen numbered sample to the whole light.
-- **Separate color entities** requires one distinct RGB-capable light entity per zone. LED Studio groups two to 32 consecutive RGB entities named like `light.strip_segment_001` under `light.strip` when all share the same Home Assistant device. The three-band wall profile requires three. You can review the mapping in Advanced settings. The whole-light entity is excluded from output. Avoid linking the same segments as standalone lights or through groups. Never assign duplicate integrations for the same physical fixture. Review the target list before sending.
+- **Separate color entities** requires one distinct RGB-capable light entity per zone. LED Studio groups two to 32 consecutive RGB entities named like `light.strip_segment_001` under `light.strip` when all share the same Home Assistant device. You can review the mapping in Advanced settings. The whole-light entity is excluded from output. Avoid linking the same segments as standalone lights or through groups. Never assign duplicate integrations for the same physical fixture. Review the target list before sending.
 - Previewing or saving a shape sends no commands. Each separate color entity counts toward the limit of 24 lights. Choose **Update lights** after editing to use the new map.
 
 A model match describes geometry only. It does not grant independent hardware access. The profile is an editable representation of the installation. It cannot detect which way the light is mounted.

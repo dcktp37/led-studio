@@ -3,8 +3,11 @@
 - Fix Govee LAN lights that stayed on one color while an animation played along their length. The app sent some models more colors than they accept, so they ignored all of them. 24 models now get fewer.
 - Animate nine more models along their length: H6072, H61F2, H7058, H70C5, H70C7, H70C9, H8057, H80C4 and H80C5.
 - Start these lights with fewer commands, the way SignalRGB does.
-- Remove the **Animate along the light** switch and the choice of one color for Govee LAN lights. Size and position on the canvas decide now. Stretch a light for many colors or shrink it to one spot for a single color. Wall lights can be made smaller for this.
-- Other Govee LAN models start with one color. Choosing a shape sends them up to 10. **One color** goes back.
+- Remove the **Animate along the light** switch and the choice of one color for Govee LAN lights. Size and position on the canvas decide now. Stretch a light for many colors or shrink it to one spot for a single color.
+- Replace the six shapes with two, **Point** and **Strip**. A strip can be stretched, turned and bent, so it covers light bars, wall lights and TV backlights. Lights you already placed keep their position. For a TV backlight that starts at another corner, use **Mirror** or rotate it.
+- Show all 10 colors that H7075 gets over LAN as zones instead of three.
+- Add bends to any strip and remove any of its points.
+- Other Govee LAN models start with one color. Choosing **Strip** sends them up to 10. **One color** goes back.
 
 ## 0.4.0-alpha.6
 
