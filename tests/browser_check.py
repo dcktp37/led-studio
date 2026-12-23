@@ -346,18 +346,17 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     with patch.object(s.govee, 'discover', return_value={}) as discover, patch.object(s.govee, 'transmit') as send:
         launch('scan', ha)
         page.reload()
-        page.wait_for_selector("#saved:has-text('0 ready · 6 manual')")
+        # Without LAN Control, the lights still work through Home Assistant.
+        page.wait_for_selector("#saved:has-text('5 ready · 1 manual')")
         page.click("#haLights")
-        page.wait_for_selector(".discoveryBar:has-text('0 ready')")
-        assert page.locator("#other article").count()==0
+        page.wait_for_selector(".discoveryBar:has-text('5 ready')")
         page.click("#manualPicker")
-        assert "No LAN reply" in page.locator("#rows label").filter(has_text="Front fixture").inner_text()
-        assert "Same light as Test strip · GoveeLife" in page.inner_text("#rows")
-        page.locator('#rows label').filter(has=page.get_by_text('light.strip', exact=True)).locator('input').check()
-        # Neither wall light answers, but both can still be placed by hand.
-        for name in ('Front fixture','Side fixture'):
-            page.locator('#rows label').filter(has_text=name).locator('input').check()
-        page.click('#addSelected')
+        assert "Same light as Test strip · Hubitat" in page.inner_text("#rows")
+        page.click("#modal .icon")
+        for name in ('Test strip','Front fixture','Side fixture'):
+            page.click("nav button:text('Devices')")
+            page.locator('.scanRow').filter(has_text=name).locator('.mapView').click()
+            page.wait_for_function("page==='Studio'")
         page.wait_for_function("state.lights.length===3")
         page.wait_for_function("!dirty && !saving")
         discover.return_value=scanned

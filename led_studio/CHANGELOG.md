@@ -1,3 +1,13 @@
+## 0.4.0-alpha.4
+
+The scan now follows the same rules in every home. Rules for specific hubs and light models are gone.
+
+- List Hubitat lights in the scan like any other light.
+- Never treat two lights as one because they are the same model. Entries are matched by hardware address or name only.
+- When several integrations report one light, offer an entry that is ready to use.
+- Find Govee lights of every model while they are off. This used to work for six models only.
+- List Govee lights through Home Assistant when no light answers on the network, for homes that do not use LAN Control.
+
 ## 0.4.0-alpha.3
 
 - List only lights that are ready to use after a scan. Unavailable lights, Govee lights without a LAN reply, Hue rooms and Hubitat entries are under **Choose manually** with the reason.

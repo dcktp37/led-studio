@@ -69,11 +69,12 @@ class LocalTest(unittest.TestCase):
         rows[5][1] = "device_h7075_rgb"
         rows[6][4], rows[6][5] = [], serial
         s.attach_registry(lights, rows)
-        self.assertIn(KEY, lights[0]["lanCandidates"])
+        self.assertEqual(lights[0]["lanId"], LIGHT["lanId"])
+        self.assertNotIn("lanKey", lights[0])
         self.assertEqual(lights[5]["lanKey"], KEY)
         for i in (1, 2, 3, 4, 6):
             self.assertNotIn("lanKey", lights[i])
-            self.assertNotIn("lanCandidates", lights[i])
+            self.assertNotIn("lanId", lights[i])
         self.assertNotIn("AA:BB", json.dumps(lights))
 
     def test_segment_order_and_identity(self):
@@ -113,13 +114,26 @@ class LocalTest(unittest.TestCase):
         self.assertEqual(g.parse_reply(other, ip)[1]['entity'], KEY)
 
     @patch.object(g.socket, 'socket')
+    def test_any_color_model(self, mock_socket):
+        # No list of models. Only a light that is on without a color is left out.
+        sock = mock_socket.return_value.__enter__.return_value
+        ips = [f"10.0.0.{i}" for i in range(1, 5)]
+        replies = [(g.packet("scan", ip=ip, sku="H1234", device=f"12345678901{i}"), (ip, 4002))
+                   for i, ip in enumerate(ips)]
+        states = [dict(onOff=0), dict(onOff=1), dict(onOff=1, color=dict(r=0, g=1, b=0))]
+        replies += [(g.packet("devStatus", **data), (ip, 4002)) for ip, data in zip(ips, states)]
+        sock.recvfrom.side_effect = replies + [TimeoutError, TimeoutError]
+        self.assertEqual([d["ip"] for d in g.discover().values()], [ips[0], ips[2], ips[3]])
+
+    @patch.object(g.socket, 'socket')
     def test_multicast_and_status(self, mock_socket):
         sock = mock_socket.return_value.__enter__.return_value
         other = "10.0.0.3"
         unknown = g.packet("scan", ip=other, sku="H1234", device="123456789012")
         sock.recvfrom.side_effect = [(SCAN, (IP, 4002)), (unknown, (other, 4002)),
                                     (g.packet("devStatus", color=dict(r=0,g=1,b=0), onOff=0),
-                                     (IP, 4002)), TimeoutError, TimeoutError]
+                                     (IP, 4002)),
+                                    (g.packet("devStatus", onOff=1), (other, 4002)), TimeoutError, TimeoutError]
         lights = self.app.discover_lan()
         self.assertEqual(list(lights), [KEY])
         self.assertIs(lights[KEY]['on'], False)
