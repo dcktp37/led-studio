@@ -7,7 +7,7 @@ A touch-friendly Home Assistant app that does two things:
 
 Both use the same editor: scan for lights, drag them onto a blank grid or room photo, and pick an animation.
 
-**0.4.0-alpha.6** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
+**0.4.0-alpha.7** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
 
 [![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdcktp37%2Fled-studio)
 

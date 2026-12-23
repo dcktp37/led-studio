@@ -1,3 +1,7 @@
+## 0.4.0-alpha.7
+
+- Start Govee LAN lights and send their colors the way SignalRGB does, for every model that animates along its length. Some lights stayed on one color with the previous version.
+
 ## 0.4.0-alpha.6
 
 - Recognize more than 350 Govee models instead of 70, each with a name and a shape. The list is now built from the one that Govee publishes and from homebridge-govee.

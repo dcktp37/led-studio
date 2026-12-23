@@ -23,7 +23,7 @@ else:
     from link import Link
     from player import Database, Player
 
-VERSION = "0.4.0-alpha.6"
+VERSION = "0.4.0-alpha.7"
 WEB = Path(__file__).parent / "web"
 KEYS = {"ledDraft2", "ledScenesV1", "ledPathsV1", "deviceProfilesV1", "bindings", "effectDraftV1"}
 RGB = {"hs", "xy", "rgb", "rgbw", "rgbww"}
