@@ -70,7 +70,7 @@ function inspect(){
   }
   const profile=profileFor(l.id)
   const zoneCount=l.zones>1, mapped=!!profile.zoneLinks
-  const hint=localKey(routed(l.id))?'Govee LAN · '+l.zones+' samples':!zoneCount?bindings[l.id]:l.zones+' zones · '+(mapped?'Separate outputs':'One output')
+  const hint=localKey(routed(l.id))?'Govee LAN · '+(zoneCount?l.zones+' zones':'one color'):!zoneCount?bindings[l.id]:l.zones+' zones · '+(mapped?'Separate outputs':'One output')
   const removable=l.kind==='strip'&&activeBend>0&&activeBend<l.path.length-1
   const suggestion=suggestedKind(lookup(routed(l.id)))
   const name=suggestion&&l.kind==='point'?'Shape · '+shapeLabels[suggestion]:'Shape'
@@ -82,7 +82,7 @@ function inspect(){
     (zoneCount?'<div class="sampling"><button onclick="cycleDirection()" id="canvasDirection">Gradient · '+(l.lengthMode?'Along device':state.byOrder?'List order':fields[state.field||'x'])+' ↻</button>'+
       (l.color?'<button onclick="light('+i+')">Fixed color</button>':'')+'</div><div id="samples" aria-label="Live zone colors">'+
       Array.from({length:Math.min(l.zones,32)},(_,j)=>'<span data-z="'+j+'">'+(j+1)+'</span>').join('')+
-      (l.zones>32?'<small>…</small>':'')+(!mapped?'<span class="sent">'+(profile.sampleZone==null?'Blend':'Use '+(profile.sampleZone+1))+'</span>':'')+'</div>':'')
+      (l.zones>32?'<small>…</small>':'')+(!mapped&&!localKey(routed(l.id))?'<span class="sent">'+(profile.sampleZone==null?'Blend':'Use '+(profile.sampleZone+1))+'</span>':'')+'</div>':'')
 }
 function deleteBend(){change(()=>{state.lights[here()].path.splice(activeBend,1);activeBend=null})}
 function removeLight(){if(here()>=0)change(()=>{state.lights.splice(here(),1);selected=null;state.group='My layout'})}
@@ -206,7 +206,7 @@ if(target.j!==undefined)l.pathRatio=board.clientWidth/board.clientHeight||1.6
 if(target.j!==undefined&&l.kind==='wall'){
   const next=position(e).map((v,k)=>clamp(v/(k?board.clientHeight:board.clientWidth),.015,.985))
   const other=start[1-target.j]
-  if(Math.hypot((next[0]-other[0])*board.clientWidth,(next[1]-other[1])*board.clientHeight)>=54)l.path[target.j]=next
+  if(Math.hypot((next[0]-other[0])*board.clientWidth,(next[1]-other[1])*board.clientHeight)>=20)l.path[target.j]=next
 }else if(target.j!==undefined&&isFrame(l.kind))resizeCorner(l,start,target.j,dx/board.clientWidth,dy/board.clientHeight);else if(target.j!==undefined)l.path[target.j]=position(e).map((v,k)=>clamp(v/(k?board.clientHeight:board.clientWidth),.015,.985))
 else l.path=translate(start,dx/board.clientWidth,dy/board.clientHeight)
 draw()}

@@ -92,9 +92,9 @@ Tap **Scan lights** or **Devices → Refresh**. Select a preview to place that l
 4. If two Home Assistant entries share a name and entity stem and only one has a verified Govee match, the other can inherit a suggested shape. Choose **Review** and check the address and controller suffix in Govee Home. **Use LAN** keeps the saved fixture and changes its control path everywhere it is used. **Add separately** creates another fixture. Close the dialog to leave the route unchanged. If the device ID is unavailable, the LAN result stays separate. Add that local fixture once, or use **Configure → Advanced settings → Control path** to pair it after verifying its identity. Avoid adding an additional copy of the same light.
 5. With output enabled and playback stopped, choose **Test → Send blue** beside a LAN controller to check its identity. This turns only that controller blue at 35% brightness and leaves it on. A test does not change saved pairings.
 6. With output enabled, choose **Play room** on a layout containing only your test light. A local send reports the datagram leaving the app. Check the physical light to verify it arrived. While the open design plays, the preview shows the same moment of the animation as the lights.
-7. Models listed under **Animates along the light** in [the table below](#map-a-fixture-to-the-canvas) do so right away. To try this on another Govee LAN light, open **Shape**, set 10 zones and turn on **Animate along the light**. If that works, try more, up to 80. A light can ignore the animation if it gets more colors than it has segments. If a light still flickers or ignores the animation, turn it off there. The whole light then gets one color, either a blend or a single zone. The colors follow the direction in which you draw the light. An upright lamp shows one color at a time in an animation that moves sideways, so rotate the light or change the direction under **Palette mapping**. If the colors run the wrong way, use **Reverse zone order**. Stopping restores the previous color.
+7. Size and position on the canvas decide what a light shows. Stretch it across the animation for many colors at once. Shrink it to one spot for a single color that changes with that spot. This works right away for the models in [the table below](#map-a-fixture-to-the-canvas). To try it on another Govee LAN light, open **Shape → Advanced settings** and choose its shape. It then gets up to 10 colors. If it ignores them, choose **One color** there. The colors follow the direction in which you draw the light. An upright lamp shows one color at a time in an animation that moves sideways, so rotate the light or change the direction under **Palette mapping**. If the colors run the wrong way, use **Reverse zone order**. Stopping restores the previous color.
 
-While it plays, tap the playback banner to see the route, accepted Home Assistant calls, local sends and errors for each light. If the blue test worked, the details should show the light on Govee LAN. A Home Assistant entity listed there uses the integration instead. If a light does not respond, try it with **Animate along the light** off.
+While it plays, tap the playback banner to see the route, accepted Home Assistant calls, local sends and errors for each light. If the blue test worked, the details should show the light on Govee LAN. A Home Assistant entity listed there uses the integration instead. If a light does not respond, choose **Shape → Advanced settings → One color** and try again.
 
 Home Assistant entities, including Matter or cloud integrations, are optional alternatives. For a paired Home Assistant fixture, switch back explicitly under **Advanced settings → Control path**. For a LAN-only fixture, remove it from the layout and link the desired Home Assistant entity separately. Avoid high-frequency updates on cloud routes. Saved LAN pairings use a device identifier and refresh addresses through discovery when opening the editor and before output as needed. If a light gets a new address while it plays, the app may keep sending to the old one. Stop and play again.
 
@@ -131,18 +131,18 @@ LED Studio has a built-in library that gives each light a name and a shape:
 - **Zigbee**: more than 700 color lights from many brands, whether they reach Home Assistant through ZHA, deCONZ, Zigbee2MQTT or a Hue bridge.
 - **Other lights** get a shape if their model name describes one, such as "light strip". Everything else starts as a bulb.
 
-These Govee models take several colors, so they animate along the light over Govee LAN right away:
+These Govee models take several colors over Govee LAN, so each part of the light shows the part of the canvas under it:
 
-| Shape | Animates along the light |
+| Shape | Several colors over LAN |
 | --- | --- |
 | Wall light, three bands | H7075 |
 | Upright lamp | H6072, H6076, H6079, H8022, H8072 |
 | TV backlight, four sides | H6167, H6168 |
 | Line | H6046, H6047, H6048, H6056, H6061, H6062, H6065, H6066, H6067, H606A, H60A1, H610A, H612C, H618C, H619A, H619B, H619C, H619D, H619E, H619Z, H61A0, H61A1, H61A2, H61A3, H61A5, H61B3, H61C2, H61C3, H61C5, H61D5, H61E0, H61E1, H61E6, H61F2, H6609, H702A, H7039, H7053, H7057, H7058, H70B1, H70BC, H70C4, H70C5, H70C7, H70C9, H8057, H80C4, H80C5 |
 
-Other Govee models show one color until you turn on **Animate along the light**, because no source says that they accept an animation over LAN. Zigbee lights always show one color at a time.
+Other Govee models start with one color, because no source says that they accept several over LAN. Zigbee lights always show one color at a time.
 
-Names come from the list that Govee publishes, from homebridge-govee and from the library behind Zigbee2MQTT. Color counts come from Govee's own apps, as collected by govee-toolkit, and from the device list of SignalRGB. If they disagree, LED Studio uses the lower number, because a light can ignore a packet with too many colors. Listed models never get more than their number, even if you set more zones. H6076 was confirmed on a real lamp. Most others have not been yet. H7057 and H70C4 were tested by the author of govee-toolkit. Panels, curtains and pairs of light bars are drawn as a line in the order of their colors. Bend the line to match your installation. Ceiling lights, projectors and sets of spotlights are drawn as a bulb.
+Names come from the list that Govee publishes, from homebridge-govee and from the library behind Zigbee2MQTT. Color counts come from Govee's own apps, as collected by govee-toolkit, and from the device list of SignalRGB. If they disagree, LED Studio uses the lower number, because a light can ignore a packet with too many colors. Listed models never get more than their number, even if you set more zones. Other models never get more than 10. H6076 was confirmed on a real lamp. Most others have not been yet. H7057 and H70C4 were tested by the author of govee-toolkit. Panels, curtains and pairs of light bars are drawn as a line in the order of their colors. Bend the line to match your installation. Ceiling lights, projectors and sets of spotlights are drawn as a bulb.
 
 These are editable sampling defaults except for the fixed wall light. They do not measure the installed LEDs or prove independent hardware control. Actual compatible segment entities take precedence on the Home Assistant route. If the integration omits model information or the template API is restricted, choose the shape manually.
 
@@ -151,6 +151,8 @@ A Govee H7075 appears as **Wall light**. The ribbed end marks the top of the hou
 Try **Rainbow**, select the light and tap **Gradient · Left to right** to change the field to **Top to bottom**. All points in one column of a horizontal rainbow see the same color. A vertical sweep shows different colors along an upright wall light. The numbered swatches follow the animation. Use **Follow palette** if the fixture has a fixed color. Use the shared palette under **Layout** for spatial sampling.
 
 ### Physical output
+
+Govee LAN lights always get the colors of their zones. For lights in Home Assistant, choose under **Shape**:
 
 - **One color · blend all zones** averages the RGB samples for one light. Large strips use up to 128 evenly spaced samples for the blend.
 - **One color · follow one zone** sends the chosen numbered sample to the whole light.
@@ -182,10 +184,10 @@ LED Studio picks an update speed for each light when you play:
 | Controlled through Home Assistant or Govee LAN | Up to 3 lights: every 0.5 seconds. 6 lights: every second. 12: every 2 seconds. 24: every 4 seconds |
 | Govee, GoveeLife and Tuya cloud integrations | Every 15 seconds |
 | Fixed color or still design | Once, then every minute in case the light missed it |
-| **Animate along the light** on Govee LAN | 25 times a second, slower with more than 10 lights |
+| Several colors along a light on Govee LAN | 25 times a second, slower with more than 10 lights |
 
 - Rooms and effects can use up to 24 lights each. Separate zone entities count as one light each.
-- All animated lights share a limit of six updates per second, so more lights means slower updates for each one. **Animate along the light** has its own limit. These are app limits, not vendor guarantees.
+- All animated lights share a limit of six updates per second, so more lights means slower updates for each one. Govee LAN lights with several colors have their own limit. These are app limits, not vendor guarantees.
 - At 1× speed, one Rainbow cycle takes 8.5 seconds. Slower speeds look better on lights that update less often.
 - Cloud accounts can have a daily command limit. One cloud light that is animated all day takes about 5,800 commands. Govee LAN has no such limit.
 - A light that stops responding is tried again, at least once a minute, until it answers or you stop. Lights that are turned off in the design or have no color or white control are left out.

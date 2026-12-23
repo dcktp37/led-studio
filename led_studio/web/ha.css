@@ -67,5 +67,4 @@
 #modeBar+.title{margin-top:18px}
 .savedGroup{margin-bottom:36px}
 .savedGroup p{margin-top:10px}
-#zoneStream{margin:6px 0 12px}
 @media(max-width:650px){#modeSwitch{width:100%}#modeSwitch button{flex:1}#modeHint{min-width:100%}}

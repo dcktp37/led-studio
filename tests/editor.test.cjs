@@ -380,10 +380,7 @@ async function effects(){
     p.lan='govee.0123456789abcdef'
     p.zoneLinks=['light.top','light.mid','light.base']
     const direct=()=>samplePlan(playPlan().tracks).targets[0]
-    const whole=direct()
-    p.animateZones=true
     const zoned=direct()
-    delete p.animateZones
     const model=(sku,kind,zones,extra={})=>{
       lanLights=[{entity:p.lan,name:'Direct',model:sku,mode:'rgb',available:true}]
       const before={...p}
@@ -403,7 +400,20 @@ async function effects(){
   assert.equal(app.run("new Set(lamp.frames[0].map(c=>c.join())).size>8"),true)
   assert.equal(app.run("model('H6076','bar',5).zones"),5)
   assert.equal(app.run("model('H7075','wall',3).zones"),10)
-  assert.equal(app.run("model('H6076','bar',16,{animateZones:false}).zones"),undefined)
+  // Where a light sits decides whether its colors differ, so there is no switch.
+  const spread=place=>app.run(`(()=>{
+    lanLights=[{entity:p.lan,name:'Direct',model:'H6076',mode:'rgb',available:true}]
+    const saved={...p},path=testLight.path,field=state.field
+    Object.assign(p,{kind:'bar',zones:14});syncLight(testLight,false)
+    testLight.path=${JSON.stringify(place)};state.field='x'
+    const frame=direct().frames[0]
+    Object.assign(p,saved);lanLights=[];syncLight(testLight,false)
+    testLight.path=path;state.field=field
+    return Math.max(...[0,1,2].map(k=>Math.max(...frame.map(c=>c[k]))-Math.min(...frame.map(c=>c[k]))))
+  })()`)
+  assert.ok(spread([[.05,.5],[.95,.5]])>150)
+  assert.ok(spread([[.5,.5],[.51,.5]])<25)
+  assert.ok(spread([[.5,.1],[.5,.9]])<25)
   // Every listed model works from the library alone.
   const library=plain(app.run('fixtureLibrary'))
   for(const [sku,spec] of Object.entries(library)){
@@ -442,16 +452,17 @@ async function effects(){
   assert.deepEqual(zigbee(''),[null,null])
   assert.equal(app.run("Object.values(zigbeeNames).every(name=>name&&name.trim()===name)"),true)
   assert.equal(app.run("model('H70BC','strip',5).separate"),undefined)
-  assert.equal(app.run("model('H9999','strip',12).zones"),undefined)
-  assert.equal(app.run("model('H6076','bar',16,{sampleZone:2}).zones"),undefined)
+  // Models without a known count start with one zone. More zones send at most 10.
+  assert.equal(library.H707C.zones,1)
+  assert.equal(app.run("model('H707C','strip',24).zones"),10)
+  assert.equal(app.run("model('H9999','strip',12).zones"),10)
+  assert.equal(app.run("model('H9999','strip',5).zones"),5)
+  assert.equal(app.run("model('H6076','bar',16,{sampleZone:2}).zones"),14)
   assert.equal(app.run("model('H6076','bar',1).zones"),undefined)
-  assert.equal(app.run("model('H707C','strip',24).zones"),undefined)
-  // Others stream zones only after it was turned on for that light.
-  assert.equal(app.run('whole.entity===p.lan&&whole.zones'),undefined)
-  assert.equal(app.run('whole.alias'),'light.wall')
+  assert.equal(app.run('zoned.alias'),'light.wall')
   assert.equal(app.run('zoned.zones'),3)
   assert.equal(app.run('zoned.frames.every((f,j)=>f.every((c,z)=>c.join()===packets.targets[z].frames[j].join()))'),true)
-  app.run("delete p.animateZones;delete p.lan;delete p.zoneLinks")
+  app.run("delete p.lan;delete p.zoneLinks")
   app.run("state.motion=null;state.field='x';state.colors=[{x:0,c:'#000000'},{x:1,c:'#ffffff'}]")
   assert.equal(app.run("samples().every((c,z)=>c===sample(lightMap(testLight,0).position(z)[0]))"),true)
   app.run("p.kind='tv4';p.corner=1;p.zones=12;syncLight(testLight);const tvMap=lightMap(testLight,0)")
@@ -479,7 +490,7 @@ async function effects(){
   assert.equal(app.run('fixtureList().length'),5)
   app.run("updateLayout(fixtureList().filter(d=>d.entity!==bindings[placed.id]).map(device=>({device,checked:true})))")
   assert.equal(app.run("state.lights.map(l=>l.kind).join()"),'wall,wall,strip,strip,tv4')
-  assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'3,3,24,10,10')
+  assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'3,3,1,10,10')
   assert.equal(app.run("outputLinks().links.map(t=>t.entity).join()"),'light.wall,govee.side,govee.roof,govee.strip,govee.tv')
   app.run(`
     lanLights.push(lan('H7075','front'))
@@ -575,7 +586,7 @@ async function effects(){
   assert.match(manual(),/^tv: Same light as TV lights · GoveeLife\|tv_2: No LAN reply/)
   app.run("tv.available=true;lanLights=[{entity:'govee.tv',name:'Govee H6199 · 5241',ip:'10.0.0.2',model:'H6199',mode:'rgb',available:true}]")
   assert.equal(app.run("scanned()"),'light.tv_2,light.bulb')
-  assert.match(app.run("scanCard(scanInventory().entries[0],0)"),/TV lights.*Govee LAN.*data-kind="tv4".*16 zones/)
+  assert.match(app.run("scanCard(scanInventory().entries[0],0)"),/TV lights.*Govee LAN.*data-kind="tv4"/)
   app.run("lanLights=[]")
   // Two lights of one model are two lights, whichever integration reports them.
   app.run(`directory.push(home('porch','Porch','Hubitat',{model:'Govee v2 Color Lights 3 Driver'}),
@@ -589,7 +600,7 @@ async function effects(){
   app.run("native.hidden=false")
   assert.match(app.run("scanCard({device:tv},0)"),/data-kind="tv4"/)
   app.run("updateLayout([{device:tv,checked:true}])")
-  assert.equal(app.run("state.lights[0].kind+state.lights[0].zones"),'tv416')
+  assert.equal(app.run("state.lights[0].kind+state.lights[0].zones"),'tv41')
   assert.equal(app.run("routed(state.lights[0].id)"),'light.tv')
   // A saved light that Home Assistant removed is no longer offered.
   assert.equal(app.run("myDevices().length"),1)

@@ -49,7 +49,7 @@ const goveeDetails={
   // TV backlights
   H6167:{stream:10},
   H6168:{title:'TV Backlight',stream:20},
-  H6199:{title:'TV Backlight',zones:16},
+  H6199:{title:'TV Backlight'},
   H61B2:{title:'Neon TV Backlight'},
   H61B5:{title:'Neon TV Backlight'},
   // Strips and rope lights
@@ -96,7 +96,6 @@ const goveeDetails={
   H7053:{title:'Outdoor Ground Lights',kind:'strip',zones:30,stream:10,beads:true},
   H7057:{kind:'strip',stream:4,beads:true},
   H7058:{kind:'strip',stream:6,beads:true},
-  H707C:{zones:24,beads:true},
   H70B1:{stream:10},
   H70BC:{stream:20,zones:20,separate:true},
   H70C4:{stream:10},

@@ -303,7 +303,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.wait_for_function("!dirty && !saving")
         page.reload()
         page.wait_for_function("typeof lanLights !== 'undefined' && lanLights.length === 1")
-        # This model shows the animation along its length, unless turned off.
+        # This model shows the animation along its length. One zone makes it one color.
         page.click("#stream")
         page.wait_for_function("running.tracks[0]?.accepted>5")
         assert page.evaluate("running.tracks[0].entity")==KEY
@@ -312,8 +312,9 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.wait_for_selector("#playStatus",state="hidden")
         page.locator("#members .grip").click()
         page.click("#inspector .shapeAction")
-        assert page.is_checked("#animateZones")
-        page.uncheck("#animateZones")
+        assert page.locator("#outputFields").is_hidden()
+        page.click("#advanced summary")
+        page.click('[data-shape="point"]')
         page.click("#profile .primary")
         send.reset_mock()
         page.click("#stream")

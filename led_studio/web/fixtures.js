@@ -1,7 +1,9 @@
 'use strict'
 // The zone count describes the preview. It is independent of the LED count and
 // never creates Home Assistant entities. The light library is in models.js.
-const MAX_STREAM=80
+// A light can ignore every packet with more colors than it takes. Govee's desktop
+// app sends 10, so models without a known count never get more.
+const SAFE_STREAM=10
 function modelCode(d){
   return (d?.model||'').toUpperCase().replaceAll('_',' ').match(/\b[BHR][A-Z0-9]{4,6}\b/g)?.find(s=>fixtureLibrary[s])
 }
@@ -26,23 +28,19 @@ function resolveControllers(){
 function exactModel(d){
   return modelCode(lookup(d?.lanKey))||modelCode(d)
 }
-// Known models animate along their length unless that was turned off.
-function streams(p,key){
-  return p.animateZones??(p.sampleZone==null&&!!fixtureLibrary[exactModel(lookup(key))||p.sku]?.stream)
-}
 // Lights made of separate pieces take one color per piece, without a blend.
 function separate(id,key,count){
   const spec=fixtureLibrary[exactModel(lookup(key))||profileFor(id).sku]
   return !!spec?.separate&&count===spec.stream
 }
-// How many colors to stream to a light over LAN. Zero sends one color. Known
-// models never get more than they take, whatever the preview shows.
+// How many colors to stream to a light over LAN. Zero sends one color. Where the
+// light sits on the canvas decides whether they differ. The library gives several
+// zones only to models that are known to take several colors.
 function streamCount(id,key){
   const p=profileFor(id),spec=fixtureLibrary[exactModel(lookup(key))||p.sku]
-  if(!localKey(key)||p.mode!=='rgb'||p.zones<2||!streams(p,key))return 0
-  const most=spec?.stream||p.zones
-  const count=p.zones===spec?.zones?most:Math.min(p.zones,most)
-  return count<=MAX_STREAM?count:0
+  if(!localKey(key)||p.mode!=='rgb'||p.zones<2)return 0
+  const most=spec?.stream||SAFE_STREAM
+  return p.zones===spec?.zones?most:Math.min(p.zones,most)
 }
 // The server links entries that several integrations made for one light.
 function twins(d){

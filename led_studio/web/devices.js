@@ -247,8 +247,6 @@ modal('Configure device',`<form id="profile">
 <label for="nickname" class="field">Device name</label><input type="text" id="nickname" value="${esc(p.name)}" required maxlength="48" placeholder="TV backlight">
 <div class="mapView" id="deviceMap"></div>
 ${recognized?'<p id="autoNote">'+(localKey(active)?'Controlled directly over Govee LAN.':p.zoneLinks?'Each zone is linked to a separate light.':'One color output. The preview blends the samples across this fixture.')+'</p>':''}
-<div id="zoneStream" hidden><label class="otherModes"><input type="checkbox" id="animateZones" ${streams(p,routed(id))?'checked':''}>Animate along the light</label>
-<small>Sends many colors a second, like the preview. If this light flickers or ignores it, turn this off to send one color to the whole light.</small></div>
 <details id="advanced"  ${recognized?'':'open'}><summary>Advanced settings</summary>
 <small>${esc(routeName(routed(id)))} · Shared by every design</small>
 <label for="source" class="field">Control path</label><select id="source">${opts(choices,active)}</select>
@@ -290,7 +288,6 @@ for(const button of buttons){
 }
 $('source').onchange=()=>{
   const chosen=lookup($('source').value),shape=suggestedKind(chosen)
-  $('animateZones').checked=streams(p,$('source').value)
   $('modelHint').textContent=chosen?.model||device?.model||''
   if(shape&&$('kind').value==='point'&&!p.manualShape){
     Array.from(buttons).find(b=>b.dataset.shape===shape)?.click()
@@ -301,24 +298,21 @@ $('source').onchange=()=>{
 function read(){
 let kind=$('kind').value,mode=$('cap').value
 return {kind,name:$('nickname').value.trim(),mode,leds:kind==='point'||kind==='wall'?null:+$('countL').value||null,zones:kind==='point'||mode!=='rgb'?1:kind==='wall'?3:+$('zones').value||1,corner:kind==='tv4'?+$('corner').value:0,flip:$('flip').checked}}
-const canStream=a=>localKey($('source').value)&&a.mode==='rgb'&&a.zones>=2&&a.zones<=MAX_STREAM
 function refresh(){
 let a=read(),hidden=a.kind==='point'
 $('routeHint').textContent=localKey($('source').value)?'Direct LAN only. No automatic fallback.':d.mode==='rgb'?(matching.length?'Choose a local light only if you can confirm its identity.':'No matching LAN controller available.'):''
 $('error').textContent=''
-$('zoneStream').hidden=!canStream(a)
 const wall=a.kind==='wall'
 for(const button of buttons)button.setAttribute('aria-pressed',button.dataset.shape===a.kind)
 $('counts').hidden=hidden;$('dimensions').hidden=wall
 $('countL').disabled=hidden||wall;$('zones').disabled=hidden||wall||a.mode!=='rgb'
 outputs?.refreshOutputs(a)
-if(canStream(a)&&$('animateZones').checked)$('outputFields').hidden=true
 if($('outputFields').hidden)$('pickZone').disabled=true
 if(a.mode!=='rgb')$('zones').value=1
 $('per').disabled=!a.leds||a.mode!=='rgb'
 $('cornerBox').hidden=a.kind!=='tv4'
 $('deviceMap').innerHTML=diagram(a,d)
-$('explain').textContent=wall?'Three bands. The ribbed end is the top. Rotate the fixture in Studio.':a.zones>1?'Each zone samples the canvas at its own position.':'All LEDs share one color.'}
+$('explain').textContent=wall?'Three bands. The ribbed end is the top. Rotate the fixture in Studio.':a.zones>1?'Each zone samples the canvas at its own position.'+(localKey($('source').value)&&!fixtureLibrary[exactModel(lookup($('source').value))||p.sku]?.stream?' It is not known if this model takes several colors over LAN. If it ignores them, choose One color.':''):'All LEDs share one color.'}
 $('profile').oninput=e=>{if(e.target.id==='zones')auto=false;if(auto&&e.target.id==='countL')$('zones').value=$('countL').value||1;refresh()}
 $('whole').onclick=()=>{auto=false;$('zones').value=1;refresh()}
 $('per').onclick=()=>{auto=true;$('zones').value=$('countL').value;refresh()}
@@ -336,14 +330,13 @@ if(localKey(source)){
   }
   if(!localOnly)a.lan=source
 }
-if(canStream(a)&&(p.animateZones!=null||$('animateZones').checked!==streams(p,source)))a.animateZones=$('animateZones').checked
 const sku=modelCode(lookup(source))||modelCode(home)||p.sku
 if(sku)a.sku=sku
 else if(p.suggestedSku&&a.kind===p.kind)a.suggestedSku=p.suggestedSku
 if(p.manualShape||a.kind!==p.kind||a.zones!==p.zones||a.leds!==p.leds)a.manualShape=true
 else if(p.automatic)a.automatic=true
 if(p.manualRoute||source!==active)a.manualRoute=true
-if(p.manualOutput||$('sendMode').value!==(p.zoneLinks?'split':p.sampleZone!=null?'sample':'blend'))a.manualOutput=true
+if(p.manualOutput||!localKey(source)&&$('sendMode').value!==(p.zoneLinks?'split':p.sampleZone!=null?'sample':'blend'))a.manualOutput=true
 const error=outputs?.save(a)
 if(p.autoSegments&&a.zoneLinks&&JSON.stringify(p.zoneLinks)===JSON.stringify(a.zoneLinks))a.autoSegments=true
 if(error){$('advanced').open=true;$('error').textContent=error;return}

@@ -84,17 +84,17 @@ function mappingFields(id,p){
   if(!bindings[id])return
   const selector=$('sendMode'),rows=$('zoneRows')
   const selected=(p.zoneLinks||actualSegments(lookup(bindings[id]))||[]).slice()
-  let previous='',key=''
+  let previous='',key=0
   function refreshOutputs(a){
-    const enabled=Number.isInteger(a.zones)&&a.zones>1&&a.zones<=10000&&a.mode==='rgb'
+    // LAN lights get the colors of their zones. There is nothing to choose.
+    const enabled=Number.isInteger(a.zones)&&a.zones>1&&a.zones<=10000&&a.mode==='rgb'&&!localKey($('source').value)
     $('outputFields').hidden=!enabled
-    if(!enabled){key='';return}
+    if(!enabled){key=0;return}
     const n=a.zones
-    const lan=localKey($('source').value)
-    const canSplit=!lan&&n<=32
-    if(key!==n+':'+lan){
+    const canSplit=n<=32
+    if(key!==n){
       const old=key?selector.value:null
-      key=n+':'+lan
+      key=n
       selector.innerHTML='<option value="blend">One color · blend all zones</option><option value="sample">One color · follow one zone</option>'+
         (canSplit?'<option value="split">Separate color entities</option>':'')
       selector.value=old&&!(old==='split'&&!canSplit)?old:p.zoneLinks&&canSplit?'split':p.sampleZone!=null?'sample':'blend'
@@ -106,7 +106,6 @@ function mappingFields(id,p){
     $('pickZone').disabled=selector.value!=='sample'
     rows.hidden=!split
     $('outputHint').textContent=split?'The linked segments receive one color each. The whole light receives no commands.':
-      lan?'This light gets one color. '+(n<=MAX_STREAM?'Turn on Animate along the light above to try more.':'Animating along the light supports up to '+MAX_STREAM+' zones.'):
       'This entity receives one color. The numbered zones show where it samples the canvas.'+(n>32?' Separate outputs support up to 32 zones.':'')
     if(!split||previous===n)return
     previous=n
@@ -120,7 +119,7 @@ function mappingFields(id,p){
     rows.onchange=e=>{selected[+e.target.dataset.zone]=e.target.value}
   }
   function save(a){
-    if(a.zones<=1||a.mode!=='rgb')return ''
+    if(a.zones<=1||a.mode!=='rgb'||localKey($('source').value))return ''
     if(selector.value==='sample')a.sampleZone=+$('pickZone').value-1
     if(selector.value!=='split')return ''
     const links=Array.from({length:a.zones},(_,z)=>selected[z])
