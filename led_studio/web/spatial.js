@@ -90,10 +90,8 @@ function mappingFields(id,p){
     $('outputFields').hidden=!enabled
     if(!enabled){key='';return}
     const n=a.zones
-    const lan=localKey($('source').value),device=lookup(bindings[id])
-    const segments=actualSegments(device)
-    const known=!!(modelCode(device)||p.sku)
-    const canSplit=!lan&&n<=32&&(!known||segments?.length===n||p.zoneLinks?.length===n)
+    const lan=localKey($('source').value)
+    const canSplit=!lan&&n<=32
     if(key!==n+':'+lan){
       const old=key?selector.value:null
       key=n+':'+lan
@@ -112,7 +110,7 @@ function mappingFields(id,p){
       'This entity receives one color. The numbered zones show where it samples the canvas.'+(n>32?' Separate outputs support up to 32 zones.':'')
     if(!split||previous===n)return
     previous=n
-    const available=directory.filter(d=>d.mode==='rgb'&&d.entity!==bindings[id]&&(!known||selected.includes(d.entity)))
+    const available=directory.filter(d=>d.mode==='rgb'&&d.entity!==bindings[id])
     rows.innerHTML=Array.from({length:n},(_,z)=>{
       const choices={'':'Select a color entity'}
       if(selected[z])choices[selected[z]]=selected[z]+' · Missing'

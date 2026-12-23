@@ -11,7 +11,7 @@ jobs:
       - name: Test service and effects
         run: |
           python3 -m unittest discover -s tests -v
-          cat led_studio/web/{ha,models,studio,layout,devices,effects,spatial,fixtures,dashboard,wled}.js | node --check
+          cat led_studio/web/{ha,library,models,studio,layout,devices,effects,spatial,fixtures,dashboard,wled}.js | node --check
           node tests/effects.test.cjs
           node tests/editor.test.cjs
       - name: Build the HAOS app

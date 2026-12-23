@@ -1,9 +1,17 @@
 'use strict'
 // The zone count describes the preview. It is independent of the LED count and
-// never creates Home Assistant entities. The model library is in models.js.
+// never creates Home Assistant entities. The light library is in models.js.
 const MAX_STREAM=80
 function modelCode(d){
-  return (d?.model||'').toUpperCase().replaceAll('_',' ').match(/\bH[A-Z0-9]{4,6}\b/g)?.find(s=>fixtureLibrary[s])
+  return (d?.model||'').toUpperCase().replaceAll('_',' ').match(/\b[BHR][A-Z0-9]{4,6}\b/g)?.find(s=>fixtureLibrary[s])
+}
+// ZHA and deCONZ report the radio's model ID and its maker. A Hue bridge puts
+// the ID after the product name. Zigbee2MQTT sends a description that needs no
+// lookup.
+function zigbeeName(d){
+  const model=(d?.model||'').replace(/\s+/g,' ').trim(),find=key=>zigbeeLibrary.get(key)
+  return find(model+'|'+(d?.manufacturer||'').trim())||find(model)||
+    model.split(' ').filter(word=>word.length>4&&/\d/.test(word)).map(find).find(Boolean)
 }
 // Resolve missing registry models only against full controller IDs. A
 // second controller with the same ID but another SKU makes this ambiguous.
@@ -41,7 +49,7 @@ function twins(d){
 // An entry can lack the model that its twin reports. Use the twin for the
 // shape, even while its controller is offline. Never use this for routing.
 function twinModel(d){
-  if(!d||d.mode!=='rgb'||/\bH\d[A-Z0-9]{3,5}\b/i.test((d.model||'').replaceAll('_',' '))||d.segments)return
+  if(!d||d.mode!=='rgb'||/\b[HR]\d[A-Z0-9]{3,5}\b/i.test((d.model||'').replaceAll('_',' '))||d.segments)return
   const models=new Set(twins(d).filter(t=>t!==d).map(exactModel).filter(Boolean))
   if(models.size===1)return [...models][0]
 }
@@ -81,11 +89,9 @@ function manualReason(d){
 }
 function inferredShape(d){
   if(!d)return
-  const model=d.model||''
-  const kind=/\btv (?:backlight|lightstrip)/i.test(model)?'tv4':
-    d.segments||/lightstrip|\bstrip\b|led tape|neon rope/i.test(model)?'strip':
-    /floor lamp|light bar/i.test(model)?'bar':null
-  if(kind)return {kind,zones:1}
+  const title=zigbeeName(d),shape=shapeOf(title||d.model)
+  const kind=shape==='point'&&d.segments?'strip':shape
+  if(title||kind!=='point')return {title,kind,zones:1}
 }
 function suggestedKind(d){
   return (fixtureLibrary[modelCode(d)]||inferredShape(d))?.kind||null
@@ -105,12 +111,12 @@ function fixtureDescription(d){
   const path=knownRoute(d)?'Govee LAN':actualSegments(d)?actualSegments(d).length+' linked zones':d.source||'Home Assistant'
   const hint=twinModel(d)
   if(hint)return fixtureLibrary[hint].title+' (suggested) · '+path
-  return model?fixtureLibrary[model].title+' · '+model+' · '+path:capability(d)+' · '+path
+  return model?fixtureLibrary[model].title+' · '+model+' · '+path:(zigbeeName(d)||capability(d))+' · '+path
 }
 function setupSummary(id){
   const p=profileFor(id),key=routed(id),local=localKey(key)
   const model=exactModel(lookup(key))||p.sku||modelCode(lookup(bindings[id]))
-  const form=model?fixtureLibrary[model].title+' · '+model:p.suggestedSku?shapeLabels[p.kind]+' (suggested)':shapeLabels[p.kind]
+  const form=model?fixtureLibrary[model].title+' · '+model:p.suggestedSku?shapeLabels[p.kind]+' (suggested)':zigbeeName(lookup(key))||shapeLabels[p.kind]
   const source=lookup(key)?.source||'Home Assistant'
   const route=local?(lookup(key)?'Govee LAN':'LAN offline'):source+' · '+(p.zoneLinks?p.zoneLinks.length+' outputs':p.mode==='rgb'?'one color':modeNames[p.mode])
   return form+' · '+route

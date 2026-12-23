@@ -1,3 +1,11 @@
+## 0.4.0-alpha.6
+
+- Recognize more than 350 Govee models instead of 70, each with a name and a shape. The list is now built from the one that Govee publishes and from homebridge-govee.
+- Recognize more than 700 Zigbee color lights by name and shape, from the library behind Zigbee2MQTT. This works through ZHA, deCONZ, Zigbee2MQTT and Hue bridges.
+- Animate along the length of two more Govee LAN models, H7057 and H70C4.
+- Offer **Separate color entities** for any Home Assistant light with 2–32 zones.
+- Recognize refurbished Govee lights, whose model starts with R.
+
 ## 0.4.0-alpha.5
 
 - Show the animation along the length of Govee LAN lights instead of one color for the whole light. This is on by default for 46 models. For others, turn on **Animate along the light** in the light's settings. It replaces **Animate zones (experimental)**.

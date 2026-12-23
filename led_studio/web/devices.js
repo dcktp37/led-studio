@@ -180,7 +180,7 @@ function scanCard({lan,device,saved,review},i){
   const p=saved!=null?profileFor(saved):{kind:spec?.kind||'point',zones:parts?.length||spec?.zones||1}
   const power=lan?(lan.on==null?'Power unknown':lan.on?'On at scan':'Off at scan'):device.on?'HA reports on':'HA reports off'
   const path=lan?(saved!=null&&routed(saved)!==lan.entity?'Saved via Home Assistant':'Govee LAN'):device.source||"Home Assistant"
-  const info=(lan?[spec?.title,lan.model,path]:[path,device.manufacturer,capability(device)]).filter(Boolean).join(' · ')
+  const info=(lan?[spec?.title,lan.model,path]:[path,spec?.title||device.manufacturer,capability(device)]).filter(Boolean).join(' · ')
   const address=lan?lan.ip+' · '+lan.name.split(' · ').pop():device.entity
   const select=lan?'scanAction('+i+',true)':'homeScanAction('+directory.indexOf(lookup(device.entity))+')'
   const action=review!=null?'Review':saved!=null?placementLabel(saved):'Add to layout'

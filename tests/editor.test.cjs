@@ -407,7 +407,7 @@ async function effects(){
   // Every listed model works from the library alone.
   const library=plain(app.run('fixtureLibrary'))
   for(const [sku,spec] of Object.entries(library)){
-    assert.match(sku,/^H[A-Z0-9]{4}$/)
+    assert.match(sku,/^[BHR][A-Z0-9]{4}$/)
     assert.ok(spec.title&&['point','wall','bar','strip','tv4'].includes(spec.kind),sku)
     assert.ok(spec.stream===undefined||spec.stream>=2&&spec.stream<=80,sku)
     assert.equal(spec.kind!=='point'||spec.zones===1,true,sku)
@@ -416,7 +416,27 @@ async function effects(){
     assert.equal(target.separate,spec.separate,sku)
     if(spec.stream)assert.ok(target.frames.every(f=>f.length===spec.stream),sku)
   }
+  assert.ok(Object.keys(library).length>300)
+  assert.equal(Object.values(library).filter(spec=>spec.stream).length,48)
   assert.deepEqual(Object.keys(library).filter(sku=>library[sku].separate),['H70BC'])
+  // The names in library.js come from public lists. The rules must still fit.
+  for(const [kind,skus] of Object.entries({
+    point:'H6006 H60A0 H601A H6051 H7060 H1310 R14B1',bar:'H6072 H6076 H16B0 H8022 H6042',
+    strip:'H6110 H6143 H61A8 H6046 H6061 H610B H705A H702B H70D1 H60A1 R618D',tv4:'H6167 H6199 H2A40 H6182',wall:'H7075'
+  }))for(const sku of skus.split(' '))assert.equal(library[sku]?.kind,kind,sku)
+  // The same Zigbee light can come from ZHA, a Hue bridge or Zigbee2MQTT.
+  const zigbee=(model,manufacturer)=>plain(app.run(`(d=>[zigbeeName(d)||null,suggestedKind(d)])(${JSON.stringify({model,manufacturer})})`))
+  assert.match(zigbee('LCA001','Signify Netherlands B.V.')[0],/^Hue white and color/i)
+  assert.equal(app.run("modelCode({model:'R618D'})"),'R618D')
+  assert.equal(zigbee('LCA001')[1],'point')
+  assert.equal(zigbee('Hue lightstrip plus LCL001')[1],'strip')
+  assert.deepEqual(zigbee('Hue white and color ambiance LightStrip plus 8718699703424'),[null,'strip'])
+  assert.equal(zigbee('FLEX RGBW T')[1],'strip')
+  assert.equal(zigbee('Extended Color LED Strip V1.0','ERIA')[1],'strip')
+  assert.deepEqual(zigbee('TS0505B','unlisted maker'),['Zigbee RGB+CCT light','point'])
+  assert.deepEqual(zigbee('NOTALIGHT1','unlisted maker'),[null,null])
+  assert.deepEqual(zigbee(''),[null,null])
+  assert.equal(app.run("Object.values(zigbeeNames).every(name=>name&&name.trim()===name)"),true)
   assert.equal(app.run("model('H70BC','strip',5).separate"),undefined)
   assert.equal(app.run("model('H9999','strip',12).zones"),undefined)
   assert.equal(app.run("model('H6076','bar',16,{sampleZone:2}).zones"),undefined)
@@ -494,14 +514,14 @@ async function effects(){
   assert.equal(scanHtml.match(/data-kind="strip"/g).length,2)
   assert.equal(scanHtml.match(/data-kind="wall"/g).length,1)
   assert.equal(scanHtml.match(/data-kind="tv4"/g).length,1)
-  assert.match(app.get('other').innerHTML,/M1 strip|Strip · H61E0/)
+  assert.match(app.get('other').innerHTML,/LED Strip Light M1 · H61E0/)
   assert.equal(app.run('placed.kind'), 'strip')
   assert.equal(app.run('placed.zones'),16)
   assert.equal(app.run('dist(center(placed.path),pos)<1e-8'),true)
   assert.equal(app.run('routed(id)'),'light.fixture')
   assert.equal(app.run('routed(state.lights[0].id)'),'light.door')
   assert.equal(app.run('routed(state.lights[2].id)'),'govee.side')
-  assert.equal(app.run("fixtureDescription(identified)"),'M1 strip · H61E0 · Govee LAN')
+  assert.equal(app.run("fixtureDescription(identified)"),'LED Strip Light M1 · H61E0 · Govee LAN')
   assert.equal(app.run("lanLights.push(lan('H707C','other'));resolveControllers();identified.lanKey"),undefined)
   assert.equal(app.run("lanLights.pop();resolveControllers();scanEntry(lanLights[0],fixtureList()).review"),app.run("id"))
   app.run("scanAction(0)")
