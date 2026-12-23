@@ -25,7 +25,8 @@ KINDS = ("room", "effect")
 CALLS_PER_SECOND = 6
 CLOUD_INTERVAL = 15
 # DreamView packets go straight to the light, so they can be much faster.
-STREAM_PER_SECOND = 80
+STREAM_INTERVAL = .04
+STREAM_PER_SECOND = 250
 # An unchanged color is repeated, in case the light lost power or missed it.
 REPEAT = 60
 RESTORE_LIMIT = 600
@@ -42,6 +43,11 @@ def triplet(color):
         raise Problem(400, "Invalid color")
     for value in color:
         integer(value, 0, 255)
+
+
+def between(a, b, part):
+    """The colors of all zones between two samples."""
+    return [[round(x + (y - x) * part) for x, y in zip(*pair)] for pair in zip(a, b)]
 
 
 def check_plan(plan):
@@ -73,6 +79,8 @@ def check_plan(plan):
                 for color in frame:
                     triplet(color)
             target["zones"] = zones
+            if item.get("separate") is True:
+                target["separate"] = True
         elif item.get("white") is True and not local:
             for kelvin in frames:
                 integer(kelvin, 1000, 20000)
@@ -184,7 +192,8 @@ class LanLight:
         if not self.output:
             self.read()
         field = "bands" if "zones" in track else "rgb_color"
-        self.output.send({"brightness_pct": track["level"], field: frame})
+        self.output.send({"brightness_pct": track["level"], field: frame,
+                          "separate": track.get("separate", False)})
         return True
 
     def restore(self, before):
@@ -347,7 +356,7 @@ class Player:
         owned = {}
         for run in sorted(self.playing.values(), key=lambda r: r.kind == "room"):
             owned.update((key, (run, track)) for key, track in run.tracks.items())
-        streams = {k: .1 if len(t["frames"]) > 1 else .2 for k, (_, t) in owned.items() if "zones" in t}
+        streams = {k: STREAM_INTERVAL if len(t["frames"]) > 1 else .2 for k, (_, t) in owned.items() if "zones" in t}
         crowded = max(1, sum(1 / v for v in streams.values()) / STREAM_PER_SECOND)
         moving = [t for k, (_, t) in owned.items() if k not in streams and len(t["frames"]) > 1]
         cloud = sum("cloud" in t for t in moving)
@@ -424,8 +433,11 @@ class Player:
                         continue
                     now = time.monotonic()
                 frames = track["frames"]
-                position = (now - run.start) % run.period / run.period
-                frame = frames[min(int(position * len(frames)), len(frames) - 1)]
+                position = (now - run.start) % run.period / run.period * len(frames)
+                index = min(int(position), len(frames) - 1)
+                frame = frames[index]
+                if "zones" in track and len(frames) > 1:
+                    frame = between(frame, frames[(index + 1) % len(frames)], position - index)
                 command = (frame, track["level"])
                 due = run.start + (int((now - run.start) / interval) + 1) * interval
                 if command == previous and now - sent < REPEAT and "zones" not in track:
@@ -496,7 +508,8 @@ class Player:
                 rows.append(dict({k: v for k, v in row.items() if k != "since"},
                                  hz=round(row["accepted"] / seconds, 2),
                                  route="Govee LAN" if local_key(row["entity"]) else "Home Assistant"))
-            active = [dict(id=r.id, name=r.name, kind=r.kind, elapsed=round(now - r.start),
+            active = [dict(id=r.id, name=r.name, kind=r.kind, elapsed=round(now - r.start, 3),
+                           period_ms=r.plan["period_ms"],
                            lights=list(r.tracks)) for r in self.playing.values()]
             return dict(active=active, tracks=rows, items={k: v["hash"] for k, v in self.items.items()})
 

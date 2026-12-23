@@ -146,7 +146,7 @@ async function storeItem(item,name){
 
 // The app plays saved designs by itself, so it needs its own sampled copy.
 // A fingerprint tells when a design, a device profile or a light has changed.
-const PLAN_VERSION=1
+const PLAN_VERSION=2
 function fingerprint(item){
   const lights=item.state.lights.map(l=>[data[l.id].mode,profiles[l.id],linkKeys(l).map(key=>{
     const d=lookup(key)
@@ -268,25 +268,26 @@ function playPlan(){
     tracks.length>MAX_LIGHTS?'LED Studio can play up to '+MAX_LIGHTS+' lights at once and this design has '+tracks.length+'. Separate zones count as one light each. Turn some off to leave them out.':''}
 }
 // One frame for a fixed color. Otherwise a full cycle that repeats seamlessly.
+// It starts at phase 0, so the preview can follow what is playing.
 function samplePlan(tracks){
   const m=state.motion,phase=m?.phase
   const targets=tracks.map(({l,i,entity,mode,d,local})=>{
-    const zoned=local&&profileFor(l.id).animateZones&&!l.color&&l.zones>=2&&l.zones<=64
+    const zones=l.color?0:streamCount(l.id,entity)
     const alias=local&&bindings[l.id]?.startsWith('light.')?bindings[l.id]:null
     return {entity,level:Math.round(output(i).v),frames:[],
-      ...(zoned?{zones:l.zones}:{}),...(mode==='white'?{white:true}:{}),...(alias?{alias}:{}),
+      ...(zones?{zones}:{}),...(separate(l.id,entity,zones)?{separate:true}:{}),...(mode==='white'?{white:true}:{}),...(alias?{alias}:{}),
       ...(!local&&d.transition?{transition:true}:{}),...(!local&&cloudSources.includes(d.source)?{cloud:true}:{})}
   })
   const count=m?256:1
   try{
     for(let j=0;j<count;j++){
-      if(m)m.phase=shifted(phase+(m.reverse?-1:1)*j/count)
+      if(m)m.phase=shifted((m.reverse?-1:1)*j/count)
       tracks.forEach(({l,i,zone,mode,d},k)=>{
         const target=targets[k]
         if(j&&(l.color||mode==='white'&&l.k))return
         if(target.zones){
-          const map=lightMap(l,i)
-          target.frames.push(Array.from({length:l.zones},(_,z)=>rgb(map.color(z))))
+          const map=lightMap({...l,zones:target.zones},i)
+          target.frames.push(Array.from({length:target.zones},(_,z)=>rgb(map.color(z))))
         }else{
           const o=output(i,zone)
           target.frames.push(mode==='white'?clamp(o.k,d?.minK??2700,d?.maxK??6500):rgb(o.c))

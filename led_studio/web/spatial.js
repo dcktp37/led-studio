@@ -108,7 +108,7 @@ function mappingFields(id,p){
     $('pickZone').disabled=selector.value!=='sample'
     rows.hidden=!split
     $('outputHint').textContent=split?'The linked segments receive one color each. The whole light receives no commands.':
-      lan?'Standard LAN sends one color. '+(n<=64?'Turn on Animate zones above to try streaming a color to each zone.':'Zone streaming supports up to 64 zones.'):
+      lan?'This light gets one color. '+(n<=MAX_STREAM?'Turn on Animate along the light above to try more.':'Animating along the light supports up to '+MAX_STREAM+' zones.'):
       'This entity receives one color. The numbered zones show where it samples the canvas.'+(n>32?' Separate outputs support up to 32 zones.':'')
     if(!split||previous===n)return
     previous=n

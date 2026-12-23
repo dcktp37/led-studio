@@ -1,3 +1,11 @@
+## 0.4.0-alpha.5
+
+- Show the animation along the length of Govee LAN lights instead of one color for the whole light. This is on by default for 46 models. For others, turn on **Animate along the light** in the light's settings. It replaces **Animate zones (experimental)**.
+- Recognize 70 Govee models instead of 6, each with a name, a shape and the number of colors it takes.
+- Fix lights that showed a single color even with **Animate zones** on.
+- Update these lights 25 times a second instead of 10, and fade between the steps of an animation.
+- Keep the preview in step with the lights while the open design plays.
+
 ## 0.4.0-alpha.4
 
 The scan now follows the same rules in every home. Rules for specific hubs and light models are gone.

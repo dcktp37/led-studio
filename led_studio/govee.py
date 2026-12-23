@@ -12,7 +12,7 @@ import time
 
 GROUP = "239.255.255.250"
 LAN = tuple(map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
-MAX_ZONES = 64
+MAX_ZONES = 80
 
 
 def packet(cmd, **data):
@@ -25,8 +25,10 @@ def dream(op, payload):
     return packet("razer", pt=base64.b64encode(data).decode("ascii"))
 
 
-def bands(colors):
-    payload = bytes([0, len(colors)]) + b"".join(bytes(rgb) for rgb in colors)
+def bands(colors, separate=False):
+    # Mode 1 spreads the colors along the light. In mode 0, some lights show
+    # only the first color unless the count matches their segments exactly.
+    payload = bytes([0 if separate else 1, len(colors)]) + b"".join(bytes(rgb) for rgb in colors)
     return dream(0xb0, payload)
 
 
@@ -157,6 +159,8 @@ class Output:
 
     def send(self, params):
         level = params["brightness_pct"]
+        if "bands" in params:
+            return self.stream(level, params["bands"], params.get("separate", False))
         if level != self.level:
             self.level, self.repeats = level, 2  # UDP can lose a packet.
         if self.repeats:
@@ -165,16 +169,31 @@ class Output:
             transmit(self.ip, packet("brightness", value=level))
             time.sleep(.035)
             self.repeats -= 1
-        if "bands" in params:
-            if time.monotonic() >= self.refresh:
-                transmit(self.ip, dream(0xb1, b"\x01"))
-                self.armed = True
-                self.refresh = time.monotonic() + 30
-                time.sleep(.05)
-            transmit(self.ip, bands(params["bands"]))
-        else:
-            self.close()
-            self.color(params["rgb_color"])
+        self.close()
+        self.color(params["rgb_color"])
+
+    def stream(self, level, colors, separate=False):
+        if level != self.level or not self.armed:
+            self.level, self.repeats = level, 0
+            # Finish the regular commands first, because they can end a stream.
+            # Lights drop commands that follow each other too closely, and some
+            # ignore a stream while they show white.
+            for _ in range(2):  # UDP can lose a packet.
+                transmit(self.ip, packet("turn", value=1))
+                time.sleep(.12)
+                transmit(self.ip, packet("brightness", value=level))
+                time.sleep(.12)
+                self.color(max(colors, key=sum))
+                time.sleep(.12)
+            transmit(self.ip, dream(0xb1, b"\x01"))
+            self.armed = True
+            self.refresh = 0
+            time.sleep(.15)
+        if time.monotonic() >= self.refresh:
+            transmit(self.ip, dream(0xb1, b"\x01"))
+            self.refresh = time.monotonic() + 40
+            time.sleep(.05)
+        transmit(self.ip, bands(colors, separate))
 
     def color(self, rgb, kelvin=0):
         transmit(self.ip, packet("colorwc", color=dict(zip("rgb", rgb)), colorTemInKelvin=kelvin))
