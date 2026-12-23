@@ -153,7 +153,7 @@ class LocalTest(unittest.TestCase):
         discovery.assert_not_called()
         send.assert_not_called()
 
-    def play(self, *targets, status=None, check=lambda sent: len(sent) > 5):
+    def play(self, *targets, status=None, check=lambda sent: len(sent) > 10):
         """Play on a light that reports this status, then stop. Return what was sent while each lasted."""
         sent = []
         light = dict(LIGHT, status=status)
@@ -181,7 +181,12 @@ class LocalTest(unittest.TestCase):
         sent = self.play(stream(), status=dict(on=False, color=[1, 1, 1]))
         packets = [base64.b64decode(m['data']['pt']) for m in sent if m['cmd'] == 'razer']
         self.assertEqual(packets[0].hex(), "bb0001b1010a")
-        self.assertEqual(packets[1][:-1].hex(), "bb000bb00003ff000000ff000000ff")
+        self.assertEqual(packets[2][:-1].hex(), "bb000bb00103ff000000ff000000ff")
+        # Other commands end a stream, and white light hides it. So power,
+        # brightness and a color come first, and then only the stream.
+        first = next(i for i, m in enumerate(sent) if m['cmd'] == 'razer')
+        self.assertEqual([m['cmd'] for m in sent[:first]], ["turn", "brightness", "colorwc"] * 2)
+        self.assertEqual({m['cmd'] for m in sent[first:-2]}, {"razer"})
         self.assertEqual(packets[-1].hex(), "bb0001b1000b")
         self.assertTrue(all(reduce(operator.xor, p) == 0 for p in packets))
         self.assertEqual(sent[-2:], [dict(cmd="turn", data=dict(value=0))] * 2)
@@ -206,7 +211,7 @@ class LocalTest(unittest.TestCase):
         self.ha.assert_not_called()
 
     def test_constraints(self):
-        for invalid in [dict(entity='light.test'), dict(zones=2), dict(zones=65), dict(zones=1),
+        for invalid in [dict(entity='light.test'), dict(zones=2), dict(zones=81), dict(zones=1),
                         dict(frames=[RGB]*5), dict(frames=[[[300,0,0]]*3]*256)]:
             with self.subTest(invalid), self.assertRaises(s.Problem):
                 self.app.playback(start(stream(**invalid)))

@@ -335,8 +335,11 @@ class PaceTest(Base):
     def test_direct_zones_share_the_network(self):
         def lan(i):
             return dict(entity=f"govee.{i}", level=50, zones=2, frames=[[[i, 0, 0], RED] for i in range(256)])
-        self.assertEqual(self.intervals(lan(1)), [.1])
-        self.assertEqual(self.intervals(*(lan(i) for i in range(16))), [.2] * 16)
+        self.assertEqual(self.intervals(lan(1)), [.04])
+        self.assertEqual(self.intervals(*(lan(i) for i in range(20))), [.08] * 20)
+
+    def test_zones_fade_between_samples(self):
+        self.assertEqual(p.between([[0, 0, 0], RED], [[100, 50, 10], RED], .25), [[25, 12, 2], RED])
 
 
 class FakeCompanion(FakeCore):

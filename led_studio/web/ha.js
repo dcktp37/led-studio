@@ -239,6 +239,15 @@ async function diagnostics(){
 }
 // What the app is playing. It keeps going when this page is closed.
 let running={active:[],tracks:[],items:null,companion:null}
+// Find when the open design started, on this browser's clock.
+function followPlayback(){
+  const run=running.active.find(run=>run.id===designId())
+  if(!run){beat=null;return}
+  // The answer that took the least time on the network is the most accurate.
+  const start=performance.now()-run.elapsed*1000
+  const same=beat?.id===run.id&&Math.abs(beat.start-start)<1000
+  beat={id:run.id,period:run.period_ms,start:same?Math.min(beat.start,start):start}
+}
 let playbackRequest=0,monitorTimer,starting=false
 const isPlaying=id=>running.active.some(run=>run.id===id)
 const plural=(n,word)=>n+' '+word+(n===1?'':'s')
@@ -303,7 +312,9 @@ async function checkPlayback(body,route='playback'){
   try{
     const result=await api(route,body)
     if(id===playbackRequest){
+      if(body)beat=null
       running=result
+      followPlayback()
       if(latestError.startsWith('Playback'))reportError('')
       renderPlayback()
     }

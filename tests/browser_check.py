@@ -303,24 +303,25 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.wait_for_function("!dirty && !saving")
         page.reload()
         page.wait_for_function("typeof lanLights !== 'undefined' && lanLights.length === 1")
-        # One color for the whole light unless zone streaming was turned on.
+        # This model shows the animation along its length, unless turned off.
+        page.click("#stream")
+        page.wait_for_function("running.tracks[0]?.accepted>5")
+        assert page.evaluate("running.tracks[0].entity")==KEY
+        assert any('razer' in str(c.args) for c in send.call_args_list)
+        page.click("#playStatus .danger")
+        page.wait_for_selector("#playStatus",state="hidden")
+        page.locator("#members .grip").click()
+        page.click("#inspector .shapeAction")
+        assert page.is_checked("#animateZones")
+        page.uncheck("#animateZones")
+        page.click("#profile .primary")
+        send.reset_mock()
         page.click("#stream")
         page.wait_for_function("running.tracks[0]?.accepted>0")
-        assert page.evaluate("running.tracks[0].entity")==KEY
         assert send.call_count >= 3
         page.click("#playStatus .danger")
         page.wait_for_selector("#playStatus",state="hidden")
         assert not any('razer' in str(c.args) for c in send.call_args_list)
-        page.locator("#members .grip").click()
-        page.click("#inspector .shapeAction")
-        page.check("#animateZones")
-        page.click("#profile .primary")
-        send.reset_mock()
-        page.click("#stream")
-        page.wait_for_function("running.active.length && running.tracks[0].hz>0")
-        assert any('razer' in str(c.args) for c in send.call_args_list)
-        page.click("#playStatus .danger")
-        page.wait_for_selector("#playStatus",state="hidden")
         assert len(ha.calls) == before
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     # Three saved cards and four LAN replies, including two HA paths for a strip.

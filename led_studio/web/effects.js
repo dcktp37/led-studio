@@ -82,13 +82,20 @@ if(!s.motion)return landscape(el,s.colors.map(c=>c.c),s.pal)
 el.width=120;el.height=60
 let c=el.getContext('2d'),img=c.createImageData(120,60)
 fillMotion(img,table(s.colors),s.motion,s.motion.phase,s.field);c.putImageData(img,0,0)}
+// While the open design plays, the preview shows what the lights show.
+let beat=null
+function playedPhase(now){
+const m=state.motion
+if(!beat||beat.id!==designId()||beat.period!==Math.round(8500/m.speed))return null
+return (m.reverse?-1:1)*(now-beat.start)/beat.period}
 function tick(now){
 runner=0
 if(page!=='Studio'||document.hidden){prior=0;return}
 let m=state.motion
 if(!prior)prior=now
 if(m&&!m.paused&&now-lastPaint>=32){
-m.phase=shifted(m.phase+Math.min(120,now-prior)/8500*m.speed*(m.reverse?-1:1))
+const played=playedPhase(now)
+m.phase=shifted(played??m.phase+Math.min(120,now-prior)/8500*m.speed*(m.reverse?-1:1))
 lastPaint=prior=now
 draw()
 if(now-clock>110){

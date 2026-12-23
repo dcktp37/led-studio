@@ -45,7 +45,8 @@ function editor(){
             const lights=targets.map(t=>t.entity)
             const kind=payload.kind||'effect'
             player.active=player.active.filter(run=>run.kind!==kind||kind==='effect'&&!run.lights.some(l=>lights.includes(l)))
-            player.active.push({id:payload.id,name:payload.name||'Saved',kind,elapsed:0,lights})
+            player.active.push({id:payload.id,name:payload.name||'Saved',kind,elapsed:2,
+              period_ms:payload.plan?.period_ms||8500,lights})
           }
           player.tracks=player.active.flatMap(run=>run.lights.map(entity=>({entity,item:run.id,state:'playing',
             accepted:1,failed:0,latency_ms:null,last_error:null,hz:2,route:'Home Assistant'})))
@@ -71,7 +72,7 @@ function editor(){
   }
   const ctx = vm.createContext({window:{addEventListener:noop,scrollTo:noop},document,
     console,structuredClone,matchMedia:()=>({matches:true}),ResizeObserver:class{observe(){}},
-    requestAnimationFrame:()=>1,setTimeout:noop,clearTimeout:noop,AbortSignal,fetch:send})
+    requestAnimationFrame:()=>1,performance,setTimeout:noop,clearTimeout:noop,AbortSignal,fetch:send})
   const run = src=>vm.runInContext(src,ctx)
   const load = src=>run(fs.readFileSync('led_studio/web/'+src,'utf8'))
   return {run,get,start:()=>load('ha.js')}
@@ -288,6 +289,12 @@ async function effects(){
   assert.equal(target.entity,'light.wall')
   assert.equal(target.level,82)
   assert.equal(app.run('isPlaying(openItem().id)'),true)
+  // The preview follows the lights, two of 8.5 seconds into the cycle here.
+  // It runs by itself once an edit changes the speed.
+  assert.ok(Math.abs(app.run('playedPhase(performance.now())')-2/8.5)<.1)
+  assert.equal(app.run('state.motion.reverse=true;playedPhase(performance.now())<0'),true)
+  assert.equal(app.run('state.motion.reverse=false;state.motion.speed*=2;playedPhase(performance.now())'),null)
+  app.run('state.motion.speed/=2')
   // Pressing it again sends the current design. Stop is its own button.
   assert.equal(app.get('stream').textContent,'Update lights')
   await app.run('playDesign()')
@@ -295,7 +302,9 @@ async function effects(){
   await app.run('stopPlayback(openItem().id)')
   assert.deepEqual(calls[2],{action:'stop',id:calls[0].id})
   assert.equal(app.get('stream').textContent,'Play room')
-  const phase = app.run('state.motion.phase')
+  assert.equal(app.run('playedPhase(performance.now())'),null)
+  // Samples start at the beginning of the cycle, wherever the preview is.
+  const phase = app.run('state.motion.phase=.4')
   const cycle = plain(app.run("samplePlan(playPlan().tracks)"))
   assert.equal(cycle.period_ms,8500)
   assert.equal(cycle.targets[0].frames.length,256)
@@ -374,8 +383,31 @@ async function effects(){
     const whole=direct()
     p.animateZones=true
     const zoned=direct()
+    delete p.animateZones
+    const model=(sku,kind,zones,extra={})=>{
+      lanLights=[{entity:p.lan,name:'Direct',model:sku,mode:'rgb',available:true}]
+      const before={...p}
+      Object.assign(p,{kind,zones},extra);syncLight(testLight,false)
+      const target=direct()
+      for(const key in p)delete p[key]
+      Object.assign(p,before);lanLights=[];syncLight(testLight,false)
+      return target
+    }
+    state.field='y'
+    const lamp=model('H6076','bar',8)
+    state.field='x'
   `)
-  // A direct light streams zones only after it was turned on for that light.
+  // Known models get as many colors as they can show along their length.
+  assert.equal(app.run('lamp.zones'),68)
+  assert.equal(app.run('lamp.frames.every(f=>f.length===68)'),true)
+  assert.equal(app.run("new Set(lamp.frames[0].map(c=>c.join())).size>8"),true)
+  assert.equal(app.run("model('H6076','bar',5).zones"),5)
+  assert.equal(app.run("model('H7075','wall',3).zones"),10)
+  assert.equal(app.run("model('H6076','bar',8,{animateZones:false}).zones"),undefined)
+  assert.equal(app.run("model('H6076','bar',8,{sampleZone:2}).zones"),undefined)
+  assert.equal(app.run("model('H6076','bar',1).zones"),undefined)
+  assert.equal(app.run("model('H707C','strip',24).zones"),undefined)
+  // Others stream zones only after it was turned on for that light.
   assert.equal(app.run('whole.entity===p.lan&&whole.zones'),undefined)
   assert.equal(app.run('whole.alias'),'light.wall')
   assert.equal(app.run('zoned.zones'),3)
