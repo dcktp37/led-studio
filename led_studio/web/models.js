@@ -22,10 +22,15 @@ function shapeOf(name){
 
 // Details that no list of names has.
 //
-//   stream    How many colors the light takes along its length over LAN. From
-//             the device list of SignalRGB, except H7057 and H70C4, which the
-//             author of govee-toolkit tested. A model without one gets a
-//             single color.
+//   stream    How many colors the light takes along its length over LAN. A
+//             light spreads fewer colors than it has segments over its whole
+//             length, but can ignore a packet with more: a real H6076 took 20
+//             and refused 30. SignalRGB's list has the most colors its users
+//             may set, 68 for H6076, not what the light takes. So this is the
+//             lower of that and the number that Govee's own apps use (see
+//             devices/ in govee-toolkit). If only SignalRGB lists a model, with
+//             more than 20, it gets 10. A model without a number gets a single
+//             color.
 //   title     For models that library.js does not have.
 //   kind      If the name does not give the right shape.
 //   zones     Preview zones, if the default below does not fit.
@@ -35,7 +40,8 @@ const goveeDetails={
   // Lamps and wall lights
   H7075:{title:'Outdoor wall light',kind:'wall',stream:10},
   H6022:{kind:'bar'},
-  H6076:{stream:68},
+  H6072:{stream:10},
+  H6076:{stream:14},
   H6079:{title:'Floor Lamp Pro',stream:10},
   H8022:{kind:'bar',stream:15},
   H8072:{title:'Floor Lamp',stream:15},
@@ -50,48 +56,56 @@ const goveeDetails={
   H612C:{stream:20},
   H6172:{title:'Outdoor Strip Light'},
   H618C:{stream:12},
-  H619A:{stream:20},
-  H619B:{stream:15},
-  H619C:{stream:15},
-  H619D:{stream:15},
-  H619E:{stream:30},
-  H619Z:{stream:12},
+  H619A:{stream:10},
+  H619B:{stream:10},
+  H619C:{stream:10},
+  H619D:{stream:10},
+  H619E:{stream:10},
+  H619Z:{stream:10},
   H61A0:{stream:15},
   H61A1:{stream:15},
-  H61A2:{stream:70},
+  H61A2:{stream:15},
   H61A3:{stream:15},
-  H61A5:{stream:30},
+  H61A5:{stream:15},
   H61B3:{stream:30},
-  H61C2:{stream:16},
-  H61C3:{stream:42},
+  H61C2:{stream:10},
+  H61C3:{stream:10},
   H61C5:{stream:15},
-  H61D5:{stream:68},
-  H61E0:{stream:20},
-  H61E1:{stream:15},
+  H61D5:{stream:7},
+  H61E0:{stream:10},
+  H61E1:{stream:10},
   H61E6:{stream:60},
+  H61F2:{stream:10},
   H6609:{title:'Gaming Strip Light G1',stream:20},
   // Pairs of light bars. The first half of the colors goes to one bar.
-  H6046:{stream:20},
-  H6047:{stream:15},
+  H6046:{stream:6},
+  H6047:{stream:10},
   H6048:{stream:20},
   H6056:{stream:6},
   // Panels and modular wall lights
-  H6061:{stream:30},
-  H6062:{stream:29},
-  H6065:{stream:15},
-  H6066:{stream:15},
-  H6067:{stream:15},
+  H6061:{stream:10},
+  H6062:{stream:10},
+  H6065:{stream:10},
+  H6066:{stream:10},
+  H6067:{stream:10},
   H606A:{stream:10},
-  H610A:{stream:24},
+  H610A:{stream:10},
   // Outdoor lights
   H702A:{stream:15,beads:true},
-  H7039:{stream:45,beads:true},
-  H7053:{title:'Outdoor Ground Lights',kind:'strip',stream:30,beads:true},
+  H7039:{zones:45,stream:10,beads:true},
+  H7053:{title:'Outdoor Ground Lights',kind:'strip',zones:30,stream:10,beads:true},
   H7057:{kind:'strip',stream:4,beads:true},
+  H7058:{kind:'strip',stream:6,beads:true},
   H707C:{zones:24,beads:true},
   H70B1:{stream:10},
   H70BC:{stream:20,zones:20,separate:true},
-  H70C4:{stream:10}
+  H70C4:{stream:10},
+  H70C5:{stream:10},
+  H70C7:{stream:10},
+  H70C9:{stream:20},
+  H8057:{kind:'strip',stream:4,beads:true},
+  H80C4:{stream:10},
+  H80C5:{stream:10}
 }
 
 const fixtureLibrary=Object.create(null)

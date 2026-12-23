@@ -35,11 +35,13 @@ function separate(id,key,count){
   const spec=fixtureLibrary[exactModel(lookup(key))||profileFor(id).sku]
   return !!spec?.separate&&count===spec.stream
 }
-// How many colors to stream to a light over LAN. Zero sends one color.
+// How many colors to stream to a light over LAN. Zero sends one color. Known
+// models never get more than they take, whatever the preview shows.
 function streamCount(id,key){
   const p=profileFor(id),spec=fixtureLibrary[exactModel(lookup(key))||p.sku]
   if(!localKey(key)||p.mode!=='rgb'||p.zones<2||!streams(p,key))return 0
-  const count=spec?.stream&&p.zones===spec.zones?spec.stream:p.zones
+  const most=spec?.stream||p.zones
+  const count=p.zones===spec?.zones?most:Math.min(p.zones,most)
   return count<=MAX_STREAM?count:0
 }
 // The server links entries that several integrations made for one light.

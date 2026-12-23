@@ -19,18 +19,18 @@ def packet(cmd, **data):
     return json.dumps({"msg": {"cmd": cmd, "data": data}}, separators=(",", ":")).encode()
 
 
-def dream(op, payload, length=None):
-    data = bytes([0xbb]) + (length or len(payload)).to_bytes(2, "big") + bytes([op]) + payload
+def dream(op, payload):
+    data = bytes([0xbb]) + len(payload).to_bytes(2, "big") + bytes([op]) + payload
     data += bytes([reduce(xor, data)])
     return packet("razer", pt=base64.b64encode(data).decode("ascii"))
 
 
 def bands(colors, separate=False):
-    # Mode 1 spreads the colors along the light. This is the packet SignalRGB
-    # sends to every model. Its length field is 32 for any number of colors.
-    # Mode 0 gives each color its own piece. OpenRGB sends that with the real length.
+    # Mode 1 blends the colors along the light. Mode 0 gives each its own piece.
+    # A light spreads fewer colors than it has segments over its whole length,
+    # but can ignore a packet that has more.
     payload = bytes([0 if separate else 1, len(colors)]) + b"".join(bytes(rgb) for rgb in colors)
-    return dream(0xb0, payload, None if separate else 32)
+    return dream(0xb0, payload)
 
 
 def controller_id(device):
@@ -178,7 +178,7 @@ class Output:
         self.color(params["rgb_color"])
 
     def stream(self, level, colors, separate=False):
-        """The same startup, packets and polling as SignalRGB, plus the brightness."""
+        """The same startup and polling as SignalRGB, plus the brightness."""
         if not self.armed:
             transmit(self.ip, packet("turn", value=1))
             time.sleep(.05)

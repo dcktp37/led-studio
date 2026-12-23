@@ -392,7 +392,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
             page.set_viewport_size({"width":width, "height":844})
             assert page.locator(".scanRow").evaluate_all("rows=>rows.every(r=>r.scrollWidth<=r.clientWidth+1)")
         strip_card=page.locator('#deviceCards article').filter(has_text="Test strip")
-        assert '16 zones' in strip_card.inner_text()
+        assert '10 zones' in strip_card.inner_text()
         strip_row=page.locator(".scanRow").filter(has_text="H61E0")
         strip_row.locator(".lanTest").click()
         send.assert_not_called()

@@ -184,8 +184,7 @@ class LocalTest(unittest.TestCase):
         sent = self.play(stream(), status=dict(on=False, color=[1, 1, 1]))
         packets = [base64.b64decode(m['data']['pt']) for m in sent if m['cmd'] == 'razer']
         self.assertEqual(packets[0].hex(), "bb0001b1010a")
-        # SignalRGB's bytes: the length field is always 0x0020.
-        self.assertEqual(packets[1][:-1].hex(), "bb0020b00103ff000000ff000000ff")
+        self.assertEqual(packets[1][:-1].hex(), "bb000bb00103ff000000ff000000ff")
         # Power and brightness come once, then only the stream and a status request each second.
         self.assertEqual([m['cmd'] for m in sent[:5]], ["turn", "brightness", "razer", "status", "razer"])
         self.assertEqual({m['cmd'] for m in sent[5:-2]}, {"razer"})
@@ -206,11 +205,11 @@ class LocalTest(unittest.TestCase):
         def play(level, seconds):
             clock[0] += seconds
             sent.clear()
-            out.send(dict(brightness_pct=level, bands=[[1, 2, 3]] * 68))
+            out.send(dict(brightness_pct=level, bands=[[1, 2, 3]] * 14))
             return [m["cmd"] if m["cmd"] != "razer" else base64.b64decode(m["data"]["pt"])[:6].hex() for m in sent]
         with patch.object(g, 'transmit', lambda ip, raw: sent.append(json.loads(raw)['msg'])), \
                 patch.object(g.time, 'sleep'), patch.object(g.time, 'monotonic', lambda: clock[0]):
-            enable, frame = "bb0001b1010a", "bb0020b00144"
+            enable, frame = "bb0001b1010a", "bb002cb0010e"
             self.assertEqual(play(50, 0), ["turn", "brightness", enable, "status", frame])
             self.assertEqual(play(50, .04), [frame])
             self.assertEqual(play(20, .04), ["brightness", frame])

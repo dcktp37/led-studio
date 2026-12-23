@@ -398,8 +398,8 @@ async function effects(){
     state.field='x'
   `)
   // Known models get as many colors as they can show along their length.
-  assert.equal(app.run('lamp.zones'),68)
-  assert.equal(app.run('lamp.frames.every(f=>f.length===68)'),true)
+  assert.equal(app.run('lamp.zones'),14)
+  assert.equal(app.run('lamp.frames.every(f=>f.length===14)'),true)
   assert.equal(app.run("new Set(lamp.frames[0].map(c=>c.join())).size>8"),true)
   assert.equal(app.run("model('H6076','bar',5).zones"),5)
   assert.equal(app.run("model('H7075','wall',3).zones"),10)
@@ -417,8 +417,12 @@ async function effects(){
     if(spec.stream)assert.ok(target.frames.every(f=>f.length===spec.stream),sku)
   }
   assert.ok(Object.keys(library).length>300)
-  assert.equal(Object.values(library).filter(spec=>spec.stream).length,48)
+  assert.equal(Object.values(library).filter(spec=>spec.stream).length,57)
   assert.deepEqual(Object.keys(library).filter(sku=>library[sku].separate),['H70BC'])
+  // Lights can ignore packets with more colors than Govee's own apps use.
+  for(const [sku,count] of Object.entries({H6046:6,H6056:6,H6061:10,H6076:14,H6167:12,H619A:10,H61A2:15,H61E0:10,H7057:4})){
+    assert.ok(library[sku].stream<=count,sku)
+  }
   // The names in library.js come from public lists. The rules must still fit.
   for(const [kind,skus] of Object.entries({
     point:'H6006 H60A0 H601A H6051 H7060 H1310 R14B1',bar:'H6072 H6076 H16B0 H8022 H6042',
@@ -475,7 +479,7 @@ async function effects(){
   assert.equal(app.run('fixtureList().length'),5)
   app.run("updateLayout(fixtureList().filter(d=>d.entity!==bindings[placed.id]).map(device=>({device,checked:true})))")
   assert.equal(app.run("state.lights.map(l=>l.kind).join()"),'wall,wall,strip,strip,tv4')
-  assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'3,3,24,16,10')
+  assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'3,3,24,10,10')
   assert.equal(app.run("outputLinks().links.map(t=>t.entity).join()"),'light.wall,govee.side,govee.roof,govee.strip,govee.tv')
   app.run(`
     lanLights.push(lan('H7075','front'))
@@ -516,7 +520,7 @@ async function effects(){
   assert.equal(scanHtml.match(/data-kind="tv4"/g).length,1)
   assert.match(app.get('other').innerHTML,/LED Strip Light M1 · H61E0/)
   assert.equal(app.run('placed.kind'), 'strip')
-  assert.equal(app.run('placed.zones'),16)
+  assert.equal(app.run('placed.zones'),10)
   assert.equal(app.run('dist(center(placed.path),pos)<1e-8'),true)
   assert.equal(app.run('routed(id)'),'light.fixture')
   assert.equal(app.run('routed(state.lights[0].id)'),'light.door')

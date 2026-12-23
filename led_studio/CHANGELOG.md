@@ -1,6 +1,8 @@
 ## 0.4.0-alpha.7
 
-- Start Govee LAN lights and send their colors the way SignalRGB does, for every model that animates along its length. Some lights stayed on one color with the previous version.
+- Fix Govee LAN lights that stayed on one color while an animation played along their length. The app sent some models more colors than they accept, so they ignored all of them. 24 models now get fewer.
+- Animate nine more models along their length: H6072, H61F2, H7058, H70C5, H70C7, H70C9, H8057, H80C4 and H80C5.
+- Start these lights with fewer commands, the way SignalRGB does.
 
 ## 0.4.0-alpha.6
 
