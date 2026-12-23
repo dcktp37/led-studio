@@ -275,7 +275,7 @@ function samplePlan(tracks){
     const zones=l.color?0:streamCount(l.id,entity)
     const alias=local&&bindings[l.id]?.startsWith('light.')?bindings[l.id]:null
     return {entity,level:Math.round(output(i).v),frames:[],
-      ...(zones?{zones}:{}),...(mode==='white'?{white:true}:{}),...(alias?{alias}:{}),
+      ...(zones?{zones}:{}),...(separate(l.id,entity,zones)?{separate:true}:{}),...(mode==='white'?{white:true}:{}),...(alias?{alias}:{}),
       ...(!local&&d.transition?{transition:true}:{}),...(!local&&cloudSources.includes(d.source)?{cloud:true}:{})}
   })
   const count=m?256:1

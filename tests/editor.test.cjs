@@ -394,7 +394,7 @@ async function effects(){
       return target
     }
     state.field='y'
-    const lamp=model('H6076','bar',8)
+    const lamp=model('H6076','bar',16)
     state.field='x'
   `)
   // Known models get as many colors as they can show along their length.
@@ -403,8 +403,23 @@ async function effects(){
   assert.equal(app.run("new Set(lamp.frames[0].map(c=>c.join())).size>8"),true)
   assert.equal(app.run("model('H6076','bar',5).zones"),5)
   assert.equal(app.run("model('H7075','wall',3).zones"),10)
-  assert.equal(app.run("model('H6076','bar',8,{animateZones:false}).zones"),undefined)
-  assert.equal(app.run("model('H6076','bar',8,{sampleZone:2}).zones"),undefined)
+  assert.equal(app.run("model('H6076','bar',16,{animateZones:false}).zones"),undefined)
+  // Every listed model works from the library alone.
+  const library=plain(app.run('fixtureLibrary'))
+  for(const [sku,spec] of Object.entries(library)){
+    assert.match(sku,/^H[A-Z0-9]{4}$/)
+    assert.ok(spec.title&&['point','wall','bar','strip','tv4'].includes(spec.kind),sku)
+    assert.ok(spec.stream===undefined||spec.stream>=2&&spec.stream<=80,sku)
+    assert.equal(spec.kind!=='point'||spec.zones===1,true,sku)
+    const target=plain(app.run(`model('${sku}','${spec.kind}',${spec.zones})`))
+    assert.equal(target.zones,spec.stream,sku)
+    assert.equal(target.separate,spec.separate,sku)
+    if(spec.stream)assert.ok(target.frames.every(f=>f.length===spec.stream),sku)
+  }
+  assert.deepEqual(Object.keys(library).filter(sku=>library[sku].separate),['H70BC'])
+  assert.equal(app.run("model('H70BC','strip',5).separate"),undefined)
+  assert.equal(app.run("model('H9999','strip',12).zones"),undefined)
+  assert.equal(app.run("model('H6076','bar',16,{sampleZone:2}).zones"),undefined)
   assert.equal(app.run("model('H6076','bar',1).zones"),undefined)
   assert.equal(app.run("model('H707C','strip',24).zones"),undefined)
   // Others stream zones only after it was turned on for that light.
@@ -440,7 +455,7 @@ async function effects(){
   assert.equal(app.run('fixtureList().length'),5)
   app.run("updateLayout(fixtureList().filter(d=>d.entity!==bindings[placed.id]).map(device=>({device,checked:true})))")
   assert.equal(app.run("state.lights.map(l=>l.kind).join()"),'wall,wall,strip,strip,tv4')
-  assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'3,3,24,15,10')
+  assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'3,3,24,16,10')
   assert.equal(app.run("outputLinks().links.map(t=>t.entity).join()"),'light.wall,govee.side,govee.roof,govee.strip,govee.tv')
   app.run(`
     lanLights.push(lan('H7075','front'))
@@ -481,7 +496,7 @@ async function effects(){
   assert.equal(scanHtml.match(/data-kind="tv4"/g).length,1)
   assert.match(app.get('other').innerHTML,/M1 strip|Strip · H61E0/)
   assert.equal(app.run('placed.kind'), 'strip')
-  assert.equal(app.run('placed.zones'),15)
+  assert.equal(app.run('placed.zones'),16)
   assert.equal(app.run('dist(center(placed.path),pos)<1e-8'),true)
   assert.equal(app.run('routed(id)'),'light.fixture')
   assert.equal(app.run('routed(state.lights[0].id)'),'light.door')

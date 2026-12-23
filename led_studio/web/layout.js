@@ -148,7 +148,7 @@ targets.push({p,i,r:23})
 ctx.lineCap='round';ctx.lineJoin='round'
 let len=0
 for(let j=1;j<pts.length;j++){let a=pts[j-1],b=pts[j];len+=dist(a,b);ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.lineWidth=3;ctx.strokeStyle='#42404d';ctx.stroke();targets.push({i,a,b})}
-let count=l.leds||(profileFor(l.id).sku==='H707C'?l.zones:Math.ceil(len/2)),dots=Math.max(1,Math.min(count,Math.ceil(len*1.2))),spacing=len/Math.max(count-1,1),radius=l.leds||profileFor(l.id).sku==='H707C'?clamp(spacing*.36,1.3,5.5):3
+let beads=fixtureLibrary[profileFor(l.id).sku]?.beads,count=l.leds||(beads?l.zones:Math.ceil(len/2)),dots=Math.max(1,Math.min(count,Math.ceil(len*1.2))),spacing=len/Math.max(count-1,1),radius=l.leds||beads?clamp(spacing*.36,1.3,5.5):3
 let sequence=[],colors=[]
 for(let k=0;k<dots;k++){
   const t=l.kind==='tv4'?(k+.5)/dots:dots===1?.5:k/(dots-1),[x,y]=map.at(t)

@@ -1,15 +1,6 @@
 'use strict'
 // The zone count describes the preview. It is independent of the LED count and
-// never creates Home Assistant entities. Models with a stream count show an
-// animation along their length over LAN. The count is what SignalRGB sends.
-const fixtureLibrary={
-  H7075:{title:'Outdoor wall light',kind:'wall',zones:3,stream:10},
-  H707C:{title:'Prism roofline',kind:'strip',zones:24},
-  H61E0:{title:'M1 strip',kind:'strip',zones:15,stream:20},
-  H6167:{title:'TV backlight',kind:'tv4',zones:10,stream:10},
-  H6199:{title:'TV backlight',kind:'tv4',zones:16},
-  H6076:{title:'Floor lamp',kind:'bar',zones:8,stream:68}
-}
+// never creates Home Assistant entities. The model library is in models.js.
 const MAX_STREAM=80
 function modelCode(d){
   return (d?.model||'').toUpperCase().replaceAll('_',' ').match(/\bH[A-Z0-9]{4,6}\b/g)?.find(s=>fixtureLibrary[s])
@@ -30,6 +21,11 @@ function exactModel(d){
 // Known models animate along their length unless that was turned off.
 function streams(p,key){
   return p.animateZones??(p.sampleZone==null&&!!fixtureLibrary[exactModel(lookup(key))||p.sku]?.stream)
+}
+// Lights made of separate pieces take one color per piece, without a blend.
+function separate(id,key,count){
+  const spec=fixtureLibrary[exactModel(lookup(key))||profileFor(id).sku]
+  return !!spec?.separate&&count===spec.stream
 }
 // How many colors to stream to a light over LAN. Zero sends one color.
 function streamCount(id,key){
@@ -95,7 +91,8 @@ function suggestedKind(d){
   return (fixtureLibrary[modelCode(d)]||inferredShape(d))?.kind||null
 }
 function actualSegments(d){
-  if(modelCode(d)==='H7075'&&d?.segments?.length!==3)return null
+  // The wall light shape has exactly three bands.
+  if(fixtureLibrary[modelCode(d)]?.kind==='wall'&&d?.segments?.length!==3)return null
   return d?.segments||null
 }
 function knownRoute(d){

@@ -25,10 +25,10 @@ def dream(op, payload):
     return packet("razer", pt=base64.b64encode(data).decode("ascii"))
 
 
-def bands(colors):
+def bands(colors, separate=False):
     # Mode 1 spreads the colors along the light. In mode 0, some lights show
     # only the first color unless the count matches their segments exactly.
-    payload = bytes([1, len(colors)]) + b"".join(bytes(rgb) for rgb in colors)
+    payload = bytes([0 if separate else 1, len(colors)]) + b"".join(bytes(rgb) for rgb in colors)
     return dream(0xb0, payload)
 
 
@@ -160,7 +160,7 @@ class Output:
     def send(self, params):
         level = params["brightness_pct"]
         if "bands" in params:
-            return self.stream(level, params["bands"])
+            return self.stream(level, params["bands"], params.get("separate", False))
         if level != self.level:
             self.level, self.repeats = level, 2  # UDP can lose a packet.
         if self.repeats:
@@ -172,7 +172,7 @@ class Output:
         self.close()
         self.color(params["rgb_color"])
 
-    def stream(self, level, colors):
+    def stream(self, level, colors, separate=False):
         if level != self.level or not self.armed:
             self.level, self.repeats = level, 0
             # Finish the regular commands first, because they can end a stream.
@@ -193,7 +193,7 @@ class Output:
             transmit(self.ip, dream(0xb1, b"\x01"))
             self.refresh = time.monotonic() + 40
             time.sleep(.05)
-        transmit(self.ip, bands(colors))
+        transmit(self.ip, bands(colors, separate))
 
     def color(self, rgb, kelvin=0):
         transmit(self.ip, packet("colorwc", color=dict(zip("rgb", rgb)), colorTemInKelvin=kelvin))

@@ -330,7 +330,7 @@ async function startStudio(){
   try{
     workspace=await api('workspace')
     bindings=JSON.parse(workspace.data.bindings||'{}')
-    for(let name of ['studio','layout','devices','effects','spatial','fixtures','dashboard','wled']){
+    for(let name of ['models','studio','layout','devices','effects','spatial','fixtures','dashboard','wled']){
       await new Promise((resolve,reject)=>{
         let script=document.createElement('script')
         script.onload=resolve;script.onerror=()=>reject(Error('Could not load '+name))

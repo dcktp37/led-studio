@@ -79,6 +79,8 @@ def check_plan(plan):
                 for color in frame:
                     triplet(color)
             target["zones"] = zones
+            if item.get("separate") is True:
+                target["separate"] = True
         elif item.get("white") is True and not local:
             for kelvin in frames:
                 integer(kelvin, 1000, 20000)
@@ -190,7 +192,8 @@ class LanLight:
         if not self.output:
             self.read()
         field = "bands" if "zones" in track else "rgb_color"
-        self.output.send({"brightness_pct": track["level"], field: frame})
+        self.output.send({"brightness_pct": track["level"], field: frame,
+                          "separate": track.get("separate", False)})
         return True
 
     def restore(self, before):

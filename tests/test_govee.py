@@ -192,6 +192,11 @@ class LocalTest(unittest.TestCase):
         self.assertEqual(sent[-2:], [dict(cmd="turn", data=dict(value=0))] * 2)
         self.ha.assert_not_called()
 
+    def test_separate_pieces(self):
+        sent = self.play(stream(separate=True))
+        packets = [base64.b64decode(m['data']['pt']) for m in sent if m['cmd'] == 'razer']
+        self.assertEqual(packets[2][:-1].hex(), "bb000bb00003ff000000ff000000ff")
+
     @patch.object(g, 'transmit')
     @patch.object(g, 'discover', return_value={})
     def test_missing_never_falls_back(self, discovery, send):
