@@ -48,7 +48,7 @@ def lan_id(device):
 def device_key(sku, device):
     """Use the full controller ID on both transports. Never match on a suffix."""
     serial = controller_id(device)
-    if not serial or not isinstance(sku, str) or not re.fullmatch("H[A-Z0-9]{4,6}", sku):
+    if not serial or not isinstance(sku, str) or not re.fullmatch("[BHR][A-Z0-9]{4,6}", sku):
         return None
     return "govee." + sha256((sku + "/" + serial).encode()).hexdigest()[:16]
 

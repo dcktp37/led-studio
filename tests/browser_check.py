@@ -409,7 +409,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.reload()
         page.wait_for_selector("#saved:has-text('3 in layout')")
         page.click("nav button:text('Devices')")
-        assert 'M1 strip · H61E0 · Govee LAN' in strip_card.inner_text()
+        assert 'LED Strip Light M1 · H61E0 · Govee LAN' in strip_card.inner_text()
         assert page.locator("#deviceCards article").count() == 4
         strip_card.locator(".mapView").click()
         page.wait_for_function("page==='Studio' && routed(selected)===lanLights[0].entity")

@@ -23,7 +23,7 @@ else:
     from link import Link
     from player import Database, Player
 
-VERSION = "0.4.0-alpha.5"
+VERSION = "0.4.0-alpha.6"
 WEB = Path(__file__).parent / "web"
 KEYS = {"ledDraft2", "ledScenesV1", "ledPathsV1", "deviceProfilesV1", "bindings", "effectDraftV1"}
 RGB = {"hs", "xy", "rgb", "rgbw", "rgbww"}
@@ -189,7 +189,7 @@ def attach_registry(lights, rows):
                 groups[d["entity"]] = registry
         if d["mode"] != "rgb":
             continue
-        models = set(re.findall(r"\bH[0-9][A-Z0-9]{3,5}\b", d["model"].upper().replace("_", " ")))
+        models = set(re.findall(r"\b[BHR][0-9][A-Z0-9]{3,5}\b", d["model"].upper().replace("_", " ")))
         if len(models) > 1 or not isinstance(identifiers, list):
             continue
         ids = [v[1] for v in identifiers if isinstance(v, list) and len(v) == 2 and

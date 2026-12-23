@@ -125,15 +125,24 @@ For an upright wall light try **Top to bottom**. With a horizontal rainbow, all 
 
 Tap a light in Studio, then **Shape** to review its diagram. Manual adjustments are under **Advanced settings**. A profile is shared everywhere the light is used. Placement and rotation stay with each room or effect. A read-only registry lookup checks model, controller identifiers and device membership. Known models replace default bulb profiles in place. Custom paths, manual routes and explicit segment assignments take precedence.
 
-| Shape | Animates along the light | One color |
-| --- | --- | --- |
-| Wall light, three bands | H7075 | – |
-| Upright lamp | H6076, H6079, H8022, H8072 | H6072, H6073 |
-| TV backlight, four sides | H6167, H6168 | H6199, H61B2, H61B5 |
-| Line | H6046, H6047, H6048, H6056, H6061, H6062, H6065, H6066, H6067, H606A, H60A1, H610A, H612C, H618C, H619A, H619B, H619C, H619D, H619E, H619Z, H61A0, H61A1, H61A2, H61A3, H61A5, H61B3, H61C2, H61C3, H61C5, H61D5, H61E0, H61E1, H61E6, H6609, H702A, H7039, H7053, H70B1, H70BC | H610B, H6110, H6117, H615A, H615B, H615C, H615D, H6172, H618A, H618E, H618F, H707C |
-| Bulb | – | H6051, H6052, H6059, H6087, H7060, H7061, H7062 |
+LED Studio has a built-in library that gives each light a name and a shape:
 
-The library is `web/models.js`. Color counts and one-color models come from the device list of SignalRGB, not from Govee. They have not been confirmed on real lights in LED Studio yet. H6199 and H707C are missing from that list, so they get one color until you turn on **Animate along the light**. A model that is not in the table starts as a bulb with one color, unless Home Assistant describes its shape. Panels, curtains, pairs of light bars and ceiling lights are drawn as a line in the order of their colors. Bend the line to match your installation.
+- **Govee**: more than 350 models.
+- **Zigbee**: more than 700 color lights from many brands, whether they reach Home Assistant through ZHA, deCONZ, Zigbee2MQTT or a Hue bridge.
+- **Other lights** get a shape if their model name describes one, such as "light strip". Everything else starts as a bulb.
+
+These Govee models take several colors, so they animate along the light over Govee LAN right away:
+
+| Shape | Animates along the light |
+| --- | --- |
+| Wall light, three bands | H7075 |
+| Upright lamp | H6076, H6079, H8022, H8072 |
+| TV backlight, four sides | H6167, H6168 |
+| Line | H6046, H6047, H6048, H6056, H6061, H6062, H6065, H6066, H6067, H606A, H60A1, H610A, H612C, H618C, H619A, H619B, H619C, H619D, H619E, H619Z, H61A0, H61A1, H61A2, H61A3, H61A5, H61B3, H61C2, H61C3, H61C5, H61D5, H61E0, H61E1, H61E6, H6609, H702A, H7039, H7053, H7057, H70B1, H70BC, H70C4 |
+
+Other Govee models show one color until you turn on **Animate along the light**, because no public list says how many colors they take. Zigbee lights always show one color at a time.
+
+Names come from the list that Govee publishes, from homebridge-govee and from the library behind Zigbee2MQTT. Color counts come from the device list of SignalRGB, not from Govee, and have not been confirmed on real lights in LED Studio yet. H7057 and H70C4 were tested by the author of govee-toolkit. Panels, curtains and pairs of light bars are drawn as a line in the order of their colors. Bend the line to match your installation. Ceiling lights, projectors and sets of spotlights are drawn as a bulb.
 
 These are editable sampling defaults except for the fixed wall light. They do not measure the installed LEDs or prove independent hardware control. Actual compatible segment entities take precedence on the Home Assistant route. If the integration omits model information or the template API is restricted, choose the shape manually.
 

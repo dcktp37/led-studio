@@ -7,7 +7,7 @@ A touch-friendly Home Assistant app that does two things:
 
 Both use the same editor: scan for lights, drag them onto a blank grid or room photo, and pick an animation.
 
-**0.4.0-alpha.5** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
+**0.4.0-alpha.6** is an early test build. Preview mode is enabled on first start. Discover compatible Govee lights directly over LAN or use your existing Home Assistant integrations. No vendor account or separate MQTT broker is required by this app.
 
 [![Add this repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fdcktp37%2Fled-studio)
 
@@ -51,6 +51,12 @@ python3 -m unittest discover -s tests -v
 node tests/effects.test.cjs
 node tests/editor.test.cjs
 docker build -t led-studio:test led_studio
+```
+
+The light library in `led_studio/web/library.js` is generated from public lists. To add new models, run the script below with Node 20 or newer and npm, then review the changes. Shapes and color counts are in `led_studio/web/models.js`. See [sources and licenses](led_studio/web/THIRD_PARTY.md).
+
+```sh
+node scripts/build_library.mjs
 ```
 
 For the optional mobile test, install Playwright for Python and its Chromium browser, then run `python3 tests/browser_check.py`. The test uses an isolated loopback server with a fake Core API. Set `CHROMIUM` to use an installed Chrome executable.
