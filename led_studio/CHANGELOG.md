@@ -4,7 +4,7 @@
 - Recognize more than 700 Zigbee color lights by name and shape, from the library behind Zigbee2MQTT. This works through ZHA, deCONZ, Zigbee2MQTT and Hue bridges.
 - Animate along the length of two more Govee LAN models, H7057 and H70C4.
 - Offer **Separate color entities** for any Home Assistant light with 2–32 zones.
-- Recognize refurbished Govee lights, whose model starts with R.
+- Find Govee lights whose model starts with B or R, such as refurbished ones, on the local network.
 
 ## 0.4.0-alpha.5
 

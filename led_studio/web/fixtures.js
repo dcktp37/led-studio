@@ -49,7 +49,7 @@ function twins(d){
 // An entry can lack the model that its twin reports. Use the twin for the
 // shape, even while its controller is offline. Never use this for routing.
 function twinModel(d){
-  if(!d||d.mode!=='rgb'||/\b[HR]\d[A-Z0-9]{3,5}\b/i.test((d.model||'').replaceAll('_',' '))||d.segments)return
+  if(!d||d.mode!=='rgb'||/\b[BHR]\d[A-Z0-9]{3,5}\b/i.test((d.model||'').replaceAll('_',' '))||d.segments)return
   const models=new Set(twins(d).filter(t=>t!==d).map(exactModel).filter(Boolean))
   if(models.size===1)return [...models][0]
 }

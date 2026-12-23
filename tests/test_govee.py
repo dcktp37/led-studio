@@ -110,6 +110,9 @@ class LocalTest(unittest.TestCase):
         for raw in (b"{", b"null", b'{"msg":[]}', g.packet("scan", ip=IP, sku=2, device=None)):
             self.assertIsNone(g.parse_reply(raw, IP))
         ip = "10.0.0.2"
+        for sku in ("B7080", "R618D"):
+            reply = g.parse_reply(g.packet("scan", sku=sku, ip=ip, device="aabbccddeeff0102"), ip)
+            self.assertEqual(reply[1]["model"], sku)
         other = g.packet("scan", sku="H7075", ip=ip, device="aabbccddeeff0102")
         self.assertEqual(g.parse_reply(other, ip)[1]['entity'], KEY)
 

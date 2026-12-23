@@ -189,7 +189,7 @@ def attach_registry(lights, rows):
                 groups[d["entity"]] = registry
         if d["mode"] != "rgb":
             continue
-        models = set(re.findall(r"\b[HR][0-9][A-Z0-9]{3,5}\b", d["model"].upper().replace("_", " ")))
+        models = set(re.findall(r"\b[BHR][0-9][A-Z0-9]{3,5}\b", d["model"].upper().replace("_", " ")))
         if len(models) > 1 or not isinstance(identifiers, list):
             continue
         ids = [v[1] for v in identifiers if isinstance(v, list) and len(v) == 2 and
