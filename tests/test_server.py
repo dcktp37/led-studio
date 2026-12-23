@@ -115,9 +115,11 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.twins(light("A", "one", ["00:00:00:00:00:00"]),
                                     light("B", "two", ["00:00:00:00:00:00"])), {})
         # Hubs do not report an address. A name is enough across integrations only.
-        self.assertEqual(self.twins(light("TV  lights", "goveelife"), light("TV Lights", "hubitat")), same)
-        self.assertEqual(self.twins(light("TV", "hubitat"), light("TV", "goveelife")),
+        self.assertEqual(self.twins(light("TV  lights", "hue"), light("TV Lights", "hubitat")), same)
+        # Cloud entries go last because they update slowly. No other source is preferred.
+        self.assertEqual(self.twins(light("TV", "goveelife"), light("TV", "matter")),
                          {"l0": ["l1", "l0"], "l1": ["l1", "l0"]})
+        self.assertEqual(self.twins(light("TV", "hubitat"), light("TV", "matter")), same)
         self.assertEqual(self.twins(light("TV", "hue"), light("TV", "hue")), {})
         self.assertEqual(self.twins(light("TV", "hue"), light("TV", "hue"), light("TV", "hubitat")), {})
         self.assertEqual(self.twins(light("TV", "hue", area="a"), light("TV", "hubitat", area="b")), {})

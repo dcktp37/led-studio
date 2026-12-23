@@ -16,8 +16,8 @@ function modelCode(d){
 // second controller with the same ID but another SKU makes this ambiguous.
 function resolveControllers(){
   for(const d of directory){
-    if(!d.lanCandidates)continue
-    const matches=lanLights.filter(l=>d.lanCandidates.includes(l.entity))
+    if(!d.lanId)continue
+    const matches=lanLights.filter(l=>l.lanId===d.lanId)
     if(matches.length===1)d.lanKey=matches[0].entity
     else delete d.lanKey
   }
@@ -37,48 +37,33 @@ function twinModel(d){
   if(models.size===1)return [...models][0]
 }
 function twinController(d){
-  if(d?.lanKey||d?.lanCandidates)return
+  if(d?.lanKey||d?.lanId)return
   const found=twins(d).map(t=>lookup(t.lanKey)).filter(Boolean)
   if(found.length===1)return found[0]
 }
 // A Govee light that did not answer the scan. Home Assistant can report "on"
-// long after a wall switch cuts the power.
+// long after a wall switch cuts the power. If no controller answers, LAN Control
+// is probably not in use, and Home Assistant is the only source.
 function silent(d){
-  return !!(d.lanKey||d.lanCandidates)&&!knownRoute(d)&&!actualSegments(d)
+  return !!lanLights.length&&!!(d.lanKey||d.lanId)&&!knownRoute(d)&&!actualSegments(d)
 }
-// Why an entry is not ready to use. Hubitat, and a Hue room, look fine even
-// when the light behind them is gone.
+// Why an entry is not ready to use.
 function notReady(d){
   const id=Object.keys(bindings).find(k=>bindings[k]===d.entity)
   const missing=id!=null&&localKey(routed(id))&&!lookup(routed(id))
   return !d.available?'Unavailable':
     missing||silent(d)?'No LAN reply. Check its power and LAN Control in Govee Home.':
-    d.source==='Hubitat'?'Hubitat does not report if a light is connected.':
     d.source==='Hue'&&/^(room|zone)$/i.test(d.model||'')?'Hue room or zone, not a single light.':
     !d.source?'Home Assistant does not say which integration it uses.':''
-}
-// A GoveeLife account lists every Govee light. The same model from Hubitat or
-// Matter is one of those lights again, even under another name.
-function goveeCopy(d){
-  const own=directory.filter(t=>t.source==='GoveeLife'&&!t.hidden)
-  if(d.source==='Hubitat'&&/\bgovee\b/i.test(d.model||''))return own.length>0
-  return ['Hubitat','Matter'].includes(d.source)&&!!modelCode(d)&&own.some(t=>modelCode(t)===modelCode(d))
-}
-// A hub keeps reporting the last state of a light that it no longer controls,
-// so its copy can look fine and do nothing. Prefer the integration that talks
-// to the light, even while that one reports it as unavailable.
-function directEntries(all){
-  const shown=all.filter(t=>!t.hidden),direct=shown.filter(t=>t.source!=='Hubitat')
-  return direct.length?direct:shown
 }
 // Why the scan leaves out an entry that would control the same light twice.
 function duplicateReason(d){
   if(d.hidden)return 'Hidden in Home Assistant'
   if(d.members)return 'Group of '+d.members.map(key=>lookup(key)?.name||key).join(', ')
-  const linked=Object.values(bindings),all=twins(d),direct=directEntries(all)
-  const main=all.find(t=>linked.includes(t.entity))||all.find(knownRoute)||direct.find(t=>t.available)||direct[0]
+  const linked=Object.values(bindings),all=twins(d)
+  // Prefer an entry that works now. The server sorts the rest.
+  const main=all.find(t=>linked.includes(t.entity))||all.find(knownRoute)||all.find(t=>!t.hidden&&!notReady(t))||all[0]
   if(main&&main!==d)return 'Same light as '+main.name+' · '+(knownRoute(main)?'Govee LAN':main.source)
-  if(!linked.includes(d.entity)&&goveeCopy(d))return 'Govee light already listed by GoveeLife'
   return ''
 }
 function manualReason(d){

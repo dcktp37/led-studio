@@ -12,8 +12,6 @@ import time
 
 GROUP = "239.255.255.250"
 LAN = tuple(map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
-# Known color fixtures can be off and omit the color field in their status.
-COLOR_MODELS = {"H7075", "H6076", "H6167", "H61E0", "H707C", "H6199"}
 MAX_ZONES = 64
 
 
@@ -37,6 +35,12 @@ def controller_id(device):
         return None
     serial = device.strip().replace(":", "").replace("-", "").upper()
     return serial if re.fullmatch("[0-9A-F]{12}|[0-9A-F]{16}", serial) else None
+
+
+def lan_id(device):
+    """Hide the full controller ID. Entries without a model are matched by this."""
+    serial = controller_id(device)
+    return serial and sha256(serial.encode()).hexdigest()[:16]
 
 
 def device_key(sku, device):
@@ -75,7 +79,7 @@ def parse_reply(raw, source):
         key = device_key(sku, serial)
         if not key:
             return None
-        return "scan", dict(entity=key, ip=source, model=sku, mode="rgb",
+        return "scan", dict(entity=key, lanId=lan_id(serial), ip=source, model=sku, mode="rgb",
                             name=f"Govee {sku} · {serial[-4:]}", color_modes=["rgb"],
                             transition=False, effects=[], available=True, on=None, status=None)
     except (TypeError, AttributeError, ValueError, KeyError, RecursionError):
@@ -112,7 +116,9 @@ def discover():
         devices = {}
         for source, item in found.items():
             status = statuses.get(source, {})
-            if "color" in status or item["model"] in COLOR_MODELS:
+            # A light can leave out its color while it is off. One that is on
+            # and reports no color has no color control.
+            if "color" in status or not status.get("on"):
                 item.update(on=status.get("on"), status=status)
                 devices[item["entity"]] = item
         return devices

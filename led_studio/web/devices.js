@@ -1,6 +1,6 @@
 'use strict'
 shapes.Devices=shapes.Lights
-const kinds={wall:'Wall light · H7075',point:'Single bulb or lamp',strip:'LED strip',bar:'Light bar',tv3:'TV strip · 3 sides',tv4:'TV strip · 4 sides'}
+const kinds={wall:'Wall light · 3 bands',point:'Single bulb or lamp',strip:'LED strip',bar:'Light bar',tv3:'TV strip · 3 sides',tv4:'TV strip · 4 sides'}
 const fields={x:'Left to right',y:'Top to bottom',diagonal:'Diagonal',radial:'Center outward'}
 const isFrame=k=>k==='tv3'||k==='tv4'
 const corners=['Bottom left','Top left','Top right','Bottom right']
@@ -316,7 +316,7 @@ if(a.mode!=='rgb')$('zones').value=1
 $('per').disabled=!a.leds||a.mode!=='rgb'
 $('cornerBox').hidden=a.kind!=='tv4'
 $('deviceMap').innerHTML=diagram(a,d)
-$('explain').textContent=wall?'H7075 · Three bands. The ribbed end is the top. Rotate the fixture in Studio.':a.zones>1?'Each zone samples the canvas at its own position.':'All LEDs share one color.'}
+$('explain').textContent=wall?'Three bands. The ribbed end is the top. Rotate the fixture in Studio.':a.zones>1?'Each zone samples the canvas at its own position.':'All LEDs share one color.'}
 $('profile').oninput=e=>{if(e.target.id==='zones')auto=false;if(auto&&e.target.id==='countL')$('zones').value=$('countL').value||1;refresh()}
 $('whole').onclick=()=>{auto=false;$('zones').value=1;refresh()}
 $('per').onclick=()=>{auto=true;$('zones').value=$('countL').value;refresh()}

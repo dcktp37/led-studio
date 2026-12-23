@@ -23,7 +23,7 @@ else:
     from link import Link
     from player import Database, Player
 
-VERSION = "0.4.0-alpha.3"
+VERSION = "0.4.0-alpha.4"
 WEB = Path(__file__).parent / "web"
 KEYS = {"ledDraft2", "ledScenesV1", "ledPathsV1", "deviceProfilesV1", "bindings", "effectDraftV1"}
 RGB = {"hs", "xy", "rgb", "rgbw", "rgbww"}
@@ -116,9 +116,9 @@ def registry_source(domain, identifiers, connections):
 
 
 MAC = re.compile(r"(?!(?:00[:-])+00$|(?:ff[:-])+ff$)[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}(?:(?:[:-][0-9a-f]{2}){2})?", re.I)
-# Used when two entries for one light work equally well. Matter is local.
-# Hubitat only passes lights on. See directEntries in web/fixtures.js.
-SOURCE_RANK = {"Matter": 0, "Hubitat": 2}
+# Cloud lights update slowly, so another entry for the same light goes first.
+# Keep in sync with cloudSources in web/dashboard.js.
+CLOUD_SOURCES = {"Govee", "GoveeLife", "Tuya"}
 
 
 def find_twins(lights, facts):
@@ -152,7 +152,7 @@ def find_twins(lights, facts):
     for key, keys in cluster.items():
         if len(keys) > 1:
             by_key[key]["twins"] = sorted(keys, key=lambda k: (
-                "hidden" in by_key[k], not by_key[k]["available"], SOURCE_RANK.get(by_key[k]["source"], 1), k))
+                "hidden" in by_key[k], not by_key[k]["available"], by_key[k]["source"] in CLOUD_SOURCES, k))
 
 
 def attach_registry(lights, rows):
@@ -202,10 +202,9 @@ def attach_registry(lights, rows):
         if models:
             d["lanKey"] = govee.device_key(models.pop(), identity)
         elif trusted:
-            # Intersect opaque full-ID keys with the current LAN scan. An
+            # The browser looks for this ID in the current LAN scan. An
             # unqualified serial number alone is insufficient without a model.
-            d["lanCandidates"] = [govee.device_key(sku, identity)
-                                  for sku in sorted(govee.COLOR_MODELS)]
+            d["lanId"] = govee.lan_id(identity)
 
     # A common name alone cannot prove two lights belong to the same fixture.
     parts = {}
@@ -222,7 +221,7 @@ def attach_registry(lights, rows):
             for _, key in pairs:
                 by_key[key]["segmentOf"] = parent
                 by_key[key].pop("lanKey", None)
-                by_key[key].pop("lanCandidates", None)
+                by_key[key].pop("lanId", None)
                 facts.pop(key, None)
             facts.pop(parent, None)
     find_twins(lights, facts)

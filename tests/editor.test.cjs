@@ -433,9 +433,9 @@ async function effects(){
     directory=[strip,home('door','Door',{model:'H7075'}),home('side','Side',{model:'H7075',lanKey:'govee.side'})]
     updateLayout([directory[1],directory[0],directory[2]].map(device=>({device,checked:true})))
     const placed=state.lights[1],pos=center(placed.path),id=placed.id
-    const lan=(model,key)=>({model,entity:'govee.'+key,name:'Govee '+model+' · 1234',ip:'10.0.0.1',mode:'rgb',available:true})
+    const lan=(model,key)=>({model,entity:'govee.'+key,lanId:key==='other'?'strip':key,name:'Govee '+model+' · 1234',ip:'10.0.0.1',mode:'rgb',available:true})
     lanLights=[lan('H61E0','strip'),lan('H7075','side'),lan('H6167','tv'),lan('H707C','roof')]
-    const identified=home('fixture_2','Test lights',{lanCandidates:['govee.strip','govee.other']})
+    const identified=home('fixture_2','Test lights',{lanId:'strip'})
     directory.push(identified)
     strip.twins=identified.twins=['light.fixture','light.fixture_2']
     reconcileFixtures()
@@ -487,30 +487,34 @@ async function effects(){
     reconcileFixtures()
     const scanned=()=>scanInventory().entries.map(e=>e.device.entity).join()
   `)
-  // Only what is ready to use. A light that does not answer, is offline or
-  // comes from a hub that cannot tell stays under Choose manually.
-  assert.equal(app.run("scanned()"),'light.bulb')
   const manual=()=>app.run("scanInventory().manual.map(d=>d.entity.slice(6)+': '+manualReason(d)).join('|')")
   const others='|bathroom: Group of Downlight|spare: Hidden in Home Assistant'
-  assert.equal(manual(),'tv: Same light as TV lights · GoveeLife|'+
-    'tv_2: No LAN reply. Check its power and LAN Control in Govee Home.'+others)
+  // Without any LAN reply, Home Assistant decides what is ready.
+  assert.equal(app.run("scanned()"),'light.tv_2,light.bulb')
+  assert.equal(manual(),'tv: Same light as TV lights · GoveeLife'+others)
   app.run("native.available=false")
-  assert.equal(manual(),'tv: Same light as TV lights · GoveeLife|tv_2: Unavailable'+others)
-  app.run("native.available=true;lanLights=[{entity:'govee.tv',name:'Govee H6199 · 5241',ip:'10.0.0.2',model:'H6199',mode:'rgb',available:true}]")
+  assert.equal(app.run("scanned()"),'light.tv,light.bulb')
+  assert.equal(manual(),'tv_2: Same light as TV lights · Hubitat'+others)
+  // With LAN Control in use, a Govee light that does not answer is not ready.
+  app.run("native.available=true;lanLights=[{entity:'govee.roof',name:'Roof',ip:'10.0.0.3',model:'H707C',mode:'rgb',available:true}]")
+  assert.equal(app.run("scanned()"),'govee.roof,light.tv,light.bulb')
+  assert.equal(manual(),'tv_2: Same light as TV lights · Hubitat'+others)
+  app.run("tv.available=false")
+  assert.equal(app.run("scanned()"),'govee.roof,light.bulb')
+  assert.match(manual(),/^tv: Same light as TV lights · GoveeLife\|tv_2: No LAN reply/)
+  app.run("tv.available=true;lanLights=[{entity:'govee.tv',name:'Govee H6199 · 5241',ip:'10.0.0.2',model:'H6199',mode:'rgb',available:true}]")
   assert.equal(app.run("scanned()"),'light.tv_2,light.bulb')
   assert.match(app.run("scanCard(scanInventory().entries[0],0)"),/TV lights.*Govee LAN.*data-kind="tv4".*16 zones/)
   app.run("lanLights=[]")
-  // The same Govee light from a hub or Matter can have another name.
+  // Two lights of one model are two lights, whichever integration reports them.
   app.run(`directory.push(home('porch','Porch','Hubitat',{model:'Govee v2 Color Lights 3 Driver'}),
-    home('side','Side','Matter',{model:'H6199'}),home('path','Path','Matter',{model:'H7075'}),
+    home('side','Side','Matter',{model:'H6199'}),
     home('shower','Shower','Hubitat'),home('carport','Carport','Hue',{model:'Room'}))`)
-  assert.equal(app.run("scanned()"),'light.path,light.bulb')
-  assert.equal(app.run("duplicateReason(lookup('light.porch'))+duplicateReason(lookup('light.path'))"),'Govee light already listed by GoveeLife')
-  assert.match(manual(),/shower: Hubitat does not report.*carport: Hue room or zone/)
-  app.run("directory.length-=5")
+  assert.equal(app.run("scanned()"),'light.tv_2,light.side,light.bulb,light.porch,light.shower')
+  assert.match(manual(),/carport: Hue room or zone/)
+  app.run("directory.length-=4")
   app.run("native.hidden=true")
-  assert.equal(app.run("scanned()"),'light.bulb')
-  assert.match(manual(),/^tv: Hubitat does not report/)
+  assert.equal(app.run("scanned()"),'light.tv,light.bulb')
   app.run("native.hidden=false")
   assert.match(app.run("scanCard({device:tv},0)"),/data-kind="tv4"/)
   app.run("updateLayout([{device:tv,checked:true}])")
