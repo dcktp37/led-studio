@@ -28,10 +28,10 @@ function resolveControllers(){
 function exactModel(d){
   return modelCode(lookup(d?.lanKey))||modelCode(d)
 }
-// Lights made of separate pieces take one color per piece, without a blend.
-function separate(id,key,count){
+// Lights made of separate pieces show each color on its own, without a blend.
+function separate(id,key){
   const spec=fixtureLibrary[exactModel(lookup(key))||profileFor(id).sku]
-  return !!spec?.separate&&count===spec.stream
+  return !!spec?.separate
 }
 // How many colors to stream to a light over LAN. Zero sends one color. Where the
 // light sits on the canvas decides whether they differ. The library gives several

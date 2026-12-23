@@ -38,10 +38,12 @@ function layoutOf(name){
 //   layout    If the name does not give the right one.
 //   zones     Preview zones, if the default below does not fit.
 //   beads     Draw one dot per zone, for lights with separate bulbs.
-//   separate  Give each color its own segment instead of blending them.
+//   separate  Give each color its own segment instead of blending them, for lights
+//             made of pieces. From the gradient default in govee-toolkit. H7075 is
+//             not there. Govee says that it shows three colors.
 const goveeDetails={
   // Lamps and wall lights
-  H7075:{title:'Outdoor wall light',layout:'upright',stream:10},
+  H7075:{title:'Outdoor wall light',layout:'upright',stream:3,separate:true},
   H6022:{layout:'upright'},
   H6072:{stream:10},
   H6076:{stream:14},
@@ -81,33 +83,33 @@ const goveeDetails={
   H61F2:{stream:10},
   H6609:{title:'Gaming Strip Light G1',stream:20},
   // Pairs of light bars. The first half of the colors goes to one bar.
-  H6046:{stream:6},
-  H6047:{stream:10},
+  H6046:{stream:6,separate:true},
+  H6047:{stream:10,separate:true},
   H6048:{stream:20},
-  H6056:{stream:6},
+  H6056:{stream:6,separate:true},
   // Panels and modular wall lights
-  H6061:{stream:10},
+  H6061:{stream:10,separate:true},
   H6062:{stream:10},
-  H6065:{stream:10},
-  H6066:{stream:10},
-  H6067:{stream:10},
+  H6065:{stream:10,separate:true},
+  H6066:{stream:10,separate:true},
+  H6067:{stream:10,separate:true},
   H606A:{stream:10},
   H610A:{stream:10},
   // Outdoor lights
   H702A:{stream:15,beads:true},
   H7039:{zones:45,stream:10,beads:true},
   H7053:{title:'Outdoor Ground Lights',layout:'line',zones:30,stream:10,beads:true},
-  H7057:{layout:'line',stream:4,beads:true},
-  H7058:{layout:'line',stream:6,beads:true},
+  H7057:{layout:'line',stream:4,beads:true,separate:true},
+  H7058:{layout:'line',stream:6,beads:true,separate:true},
   H70B1:{stream:10},
   H70BC:{stream:20,zones:20,separate:true},
-  H70C4:{stream:10},
-  H70C5:{stream:10},
-  H70C7:{stream:10},
-  H70C9:{stream:20},
-  H8057:{layout:'line',stream:4,beads:true},
-  H80C4:{stream:10},
-  H80C5:{stream:10}
+  H70C4:{stream:10,separate:true},
+  H70C5:{stream:10,separate:true},
+  H70C7:{stream:10,separate:true},
+  H70C9:{stream:20,separate:true},
+  H8057:{layout:'line',stream:4,beads:true,separate:true},
+  H80C4:{stream:10,separate:true},
+  H80C5:{stream:10,separate:true}
 }
 
 const fixtureLibrary=Object.create(null)

@@ -5,7 +5,7 @@
 - Start these lights with fewer commands, the way SignalRGB does.
 - Remove the **Animate along the light** switch and the choice of one color for Govee LAN lights. Size and position on the canvas decide now. Stretch a light for many colors or shrink it to one spot for a single color.
 - Replace the six shapes with two, **Point** and **Strip**. A strip can be stretched, turned and bent, so it covers light bars, wall lights and TV backlights. Lights you already placed keep their position. For a TV backlight that starts at another corner, use **Mirror** or rotate it.
-- Show all 10 colors that H7075 gets over LAN as zones instead of three.
+- Stop blending the colors on 16 Govee LAN models made of separate pieces, such as light bars, panels, flood lights and string lights. Each piece gets a clear color, as in Govee's desktop app. H7075 now gets three colors this way instead of 10 blended ones.
 - Add bends to any strip and remove any of its points.
 - Other Govee LAN models start with one color. Choosing **Strip** sends them up to 10. **One color** goes back.
 
