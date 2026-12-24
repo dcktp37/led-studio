@@ -26,8 +26,9 @@ def dream(op, payload):
 
 
 def bands(colors, separate=False):
-    # Mode 1 spreads the colors along the light. In mode 0, some lights show
-    # only the first color unless the count matches their segments exactly.
+    # Mode 1 blends the colors along the light. Mode 0 gives each its own piece.
+    # A light spreads fewer colors than it has segments over its whole length,
+    # but can ignore a packet that has more.
     payload = bytes([0 if separate else 1, len(colors)]) + b"".join(bytes(rgb) for rgb in colors)
     return dream(0xb0, payload)
 
@@ -140,9 +141,12 @@ class Directory:
             return self.devices
 
 
+# Keep one socket, so that a light sees one steady sender.
+SENDER = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+
+
 def transmit(ip, data):
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.sendto(data, (ip, 4003))
+    SENDER.sendto(data, (ip, 4003))
 
 
 class Output:
@@ -156,6 +160,7 @@ class Output:
         self.level = None
         self.repeats = 0
         self.refresh = 0
+        self.poll = 0
 
     def send(self, params):
         level = params["brightness_pct"]
@@ -173,26 +178,24 @@ class Output:
         self.color(params["rgb_color"])
 
     def stream(self, level, colors, separate=False):
-        if level != self.level or not self.armed:
-            self.level, self.repeats = level, 0
-            # Finish the regular commands first, because they can end a stream.
-            # Lights drop commands that follow each other too closely, and some
-            # ignore a stream while they show white.
-            for _ in range(2):  # UDP can lose a packet.
-                transmit(self.ip, packet("turn", value=1))
-                time.sleep(.12)
-                transmit(self.ip, packet("brightness", value=level))
-                time.sleep(.12)
-                self.color(max(colors, key=sum))
-                time.sleep(.12)
-            transmit(self.ip, dream(0xb1, b"\x01"))
-            self.armed = True
-            self.refresh = 0
-            time.sleep(.15)
-        if time.monotonic() >= self.refresh:
-            transmit(self.ip, dream(0xb1, b"\x01"))
-            self.refresh = time.monotonic() + 40
+        """The same startup and polling as SignalRGB, plus the brightness."""
+        if not self.armed:
+            transmit(self.ip, packet("turn", value=1))
             time.sleep(.05)
+            transmit(self.ip, packet("brightness", value=level))
+            time.sleep(.25)
+        elif level != self.level:
+            transmit(self.ip, packet("brightness", value=level))
+        self.level, self.repeats = level, 0
+        now = time.monotonic()
+        if not self.armed or now >= self.refresh:
+            # Again now and then, for a light that lost power or missed the packet.
+            transmit(self.ip, dream(0xb1, b"\x01"))
+            self.armed, self.refresh = True, now + 40
+            time.sleep(.05)
+        if now >= self.poll:
+            transmit(self.ip, packet("status"))
+            self.poll = now + 1
         transmit(self.ip, bands(colors, separate))
 
     def color(self, rgb, kelvin=0):
@@ -202,9 +205,13 @@ class Output:
         """Return to a status from discovery. It may be partial or empty."""
         self.close()
         self.reset()
+        off = status.get("on") is False
+        if off and status.get("brightness"):
+            # While it is still on. Afterwards this could turn it on again.
+            transmit(self.ip, packet("brightness", value=status["brightness"]))
         for _ in range(2):
             time.sleep(.1)
-            if status.get("on") is False:
+            if off:
                 transmit(self.ip, packet("turn", value=0))
                 continue
             if status.get("brightness"):

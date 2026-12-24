@@ -145,12 +145,13 @@ async function storeItem(item,name){
 }
 
 // The app plays saved designs by itself, so it needs its own sampled copy.
-// A fingerprint tells when a design, a device profile or a light has changed.
+// A fingerprint tells when a design, a device profile, a light or its entry in
+// the light library has changed.
 const PLAN_VERSION=2
 function fingerprint(item){
   const lights=item.state.lights.map(l=>[data[l.id].mode,profiles[l.id],linkKeys(l).map(key=>{
     const d=lookup(key)
-    return [key,d?.mode,d?.source,d?.transition,d?.minK,d?.maxK]
+    return [key,d?.mode,d?.source,d?.transition,d?.minK,d?.maxK,streamCount(l.id,key),separate(l.id,key)]
   })])
   const text=JSON.stringify([PLAN_VERSION,item.name,kindOf(item),item.state,lights])
   let a=0xdeadbeef,b=0x41c6ce57
@@ -275,7 +276,7 @@ function samplePlan(tracks){
     const zones=l.color?0:streamCount(l.id,entity)
     const alias=local&&bindings[l.id]?.startsWith('light.')?bindings[l.id]:null
     return {entity,level:Math.round(output(i).v),frames:[],
-      ...(zones?{zones}:{}),...(separate(l.id,entity,zones)?{separate:true}:{}),...(mode==='white'?{white:true}:{}),...(alias?{alias}:{}),
+      ...(zones?{zones}:{}),...(zones&&separate(l.id,entity)?{separate:true}:{}),...(mode==='white'?{white:true}:{}),...(alias?{alias}:{}),
       ...(!local&&d.transition?{transition:true}:{}),...(!local&&cloudSources.includes(d.source)?{cloud:true}:{})}
   })
   const count=m?256:1

@@ -3,8 +3,8 @@
 // ratio so opening the same design on a desktop doesn't move LEDs around bends.
 function lightMap(l,i){
   const ratio=state.photo?.ratio||l.pathRatio||1.6
-  const path=orderedPath(l,l.path).map(([x,y])=>[x*ratio,y])
-  if(l.flip&&l.kind!=='wall')path.reverse()
+  const path=l.path.map(([x,y])=>[x*ratio,y])
+  if(l.flip)path.reverse()
   const n=l.zones||1, length=[0]
   for(let j=1;j<path.length;j++)length.push(length[j-1]+dist(path[j-1],path[j]))
   const size=length.at(-1)
@@ -16,8 +16,7 @@ function lightMap(l,i){
     return [(path[a][0]*(1-f)+path[b][0]*f)/ratio,path[a][1]*(1-f)+path[b][1]*f]
   }
   function position(z){
-    if(l.kind==='wall')return at(.16+.84*((l.flip?n-1-z:z)+.5)/n)
-    if(n===l.leds&&n>1&&l.kind!=='tv4')return at(z/(n-1))
+    if(n===l.leds&&n>1&&!isLoop(l.path))return at(z/(n-1))
     return at((z+.5)/n)
   }
   if(state.motion)currentTable()
@@ -69,32 +68,27 @@ function outputLinks(){
   return {links}
 }
 
-const shapeLabels={point:'Bulb',wall:'Wall light',bar:'Light bar',strip:'Strip',tv3:'TV · 3 sides',tv4:'TV · 4 sides'}
-const shapeIcons={point:'Lights',wall:'wall',bar:'floor',strip:'straight',tv3:'openTV',tv4:'tv'}
-Object.assign(shapes,{
-  wall:'M7 3h10v18H7zM7 7h10M7 12h10M7 17h10',
-  straight:'M2 10h20v4H2zM6 10v4m4-4v4m4-4v4m4-4v4',
-  openTV:'M3 19V5h18v14'
-})
-function defaultSamples(kind){return {point:1,wall:3,strip:12,bar:8,tv3:12,tv4:16}[kind]||1}
+const shapeLabels={point:'Point',strip:'Strip'}
+shapes.line='M2 10h20v4H2zM6 10v4m4-4v4m4-4v4m4-4v4'
+function defaultSamples(kind){return kind==='strip'?SAFE_STREAM:1}
 function shapeChoices(){
-  return Object.entries(shapeLabels).map(([kind,name])=>'<button type="button" data-shape="'+kind+'">'+icon(shapeIcons[kind])+name+'</button>').join('')
+  return Object.entries(shapeLabels).map(([kind,name])=>'<button type="button" data-shape="'+kind+'">'+icon(kind==='strip'?'line':'Lights')+name+'</button>').join('')
 }
 function mappingFields(id,p){
   if(!bindings[id])return
   const selector=$('sendMode'),rows=$('zoneRows')
   const selected=(p.zoneLinks||actualSegments(lookup(bindings[id]))||[]).slice()
-  let previous='',key=''
+  let previous='',key=0
   function refreshOutputs(a){
-    const enabled=Number.isInteger(a.zones)&&a.zones>1&&a.zones<=10000&&a.mode==='rgb'
+    // LAN lights get the colors of their zones. There is nothing to choose.
+    const enabled=Number.isInteger(a.zones)&&a.zones>1&&a.zones<=10000&&a.mode==='rgb'&&!localKey($('source').value)
     $('outputFields').hidden=!enabled
-    if(!enabled){key='';return}
+    if(!enabled){key=0;return}
     const n=a.zones
-    const lan=localKey($('source').value)
-    const canSplit=!lan&&n<=32
-    if(key!==n+':'+lan){
+    const canSplit=n<=32
+    if(key!==n){
       const old=key?selector.value:null
-      key=n+':'+lan
+      key=n
       selector.innerHTML='<option value="blend">One color · blend all zones</option><option value="sample">One color · follow one zone</option>'+
         (canSplit?'<option value="split">Separate color entities</option>':'')
       selector.value=old&&!(old==='split'&&!canSplit)?old:p.zoneLinks&&canSplit?'split':p.sampleZone!=null?'sample':'blend'
@@ -106,7 +100,6 @@ function mappingFields(id,p){
     $('pickZone').disabled=selector.value!=='sample'
     rows.hidden=!split
     $('outputHint').textContent=split?'The linked segments receive one color each. The whole light receives no commands.':
-      lan?'This light gets one color. '+(n<=MAX_STREAM?'Turn on Animate along the light above to try more.':'Animating along the light supports up to '+MAX_STREAM+' zones.'):
       'This entity receives one color. The numbered zones show where it samples the canvas.'+(n>32?' Separate outputs support up to 32 zones.':'')
     if(!split||previous===n)return
     previous=n
@@ -120,7 +113,7 @@ function mappingFields(id,p){
     rows.onchange=e=>{selected[+e.target.dataset.zone]=e.target.value}
   }
   function save(a){
-    if(a.zones<=1||a.mode!=='rgb')return ''
+    if(a.zones<=1||a.mode!=='rgb'||localKey($('source').value))return ''
     if(selector.value==='sample')a.sampleZone=+$('pickZone').value-1
     if(selector.value!=='split')return ''
     const links=Array.from({length:a.zones},(_,z)=>selected[z])
@@ -130,37 +123,4 @@ function mappingFields(id,p){
     return ''
   }
   return {refreshOutputs,save}
-}
-
-// Draw a ribbed head and an illuminated diffuser along the same axis that
-// the sampler uses. Endpoint 0 is the housing, independent of wiring order.
-function drawWall(pts,map,base,l,selected,text,level){
-  let [a,b]=pts,len=dist(a,b),width=clamp(len*.37,18,78)
-  ctx.save()
-  ctx.translate(...a);ctx.rotate(Math.atan2(b[1]-a[1],b[0]-a[0])-Math.PI/2)
-  function body(x,y,w,h,r,fill){
-    ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill()
-  }
-  body(-width/2-2,-2,width+4,len+4,6,selected?'#e6dbff':'#646578')
-  body(-width/2,0,width,len,5,'#14141c')
-  for(let x=-width/2+4;x<width/2-2;x+=3)body(x,3,1,Math.max(1,len*.16-6),.5,'#494954')
-  const step=len*.84/l.zones
-  for(let j=0;j<l.zones;j++){
-    const z=l.flip?l.zones-j-1:j
-    const color=level&&l.zones>1?map.color(z):base
-    const top=len*.16+j*step
-    ctx.shadowColor=color;ctx.shadowBlur=12
-    body(-width/2+2,top,width-4,Math.max(1,step-2),3,color)
-    ctx.shadowBlur=0
-    const sheen=ctx.createLinearGradient(-width/2,0,width/2,0)
-    sheen.addColorStop(0,'#0004');sheen.addColorStop(.4,'#ffffff44');sheen.addColorStop(1,'#0003')
-    body(-width/2+2,top,width-4,Math.max(1,step-2),3,sheen)
-  }
-  ctx.restore()
-  if(selected&&len>=72)for(let z=0;z<l.zones;z++){
-    const [x,y]=map.position(z)
-    ctx.save();ctx.beginPath();ctx.arc(x*board.clientWidth,y*board.clientHeight,8,0,7)
-    ctx.fillStyle='#131320b8';ctx.fill();text(z+1,x*board.clientWidth,y*board.clientHeight,'white',11);ctx.restore()
-  }
-  return width
 }

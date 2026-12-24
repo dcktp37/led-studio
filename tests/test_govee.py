@@ -181,24 +181,40 @@ class LocalTest(unittest.TestCase):
         self.ha.assert_not_called()
 
     def test_zones_and_release(self):
-        sent = self.play(stream(), status=dict(on=False, color=[1, 1, 1]))
+        sent = self.play(stream(), status=dict(on=False, brightness=70, color=[1, 1, 1]))
         packets = [base64.b64decode(m['data']['pt']) for m in sent if m['cmd'] == 'razer']
         self.assertEqual(packets[0].hex(), "bb0001b1010a")
-        self.assertEqual(packets[2][:-1].hex(), "bb000bb00103ff000000ff000000ff")
-        # Other commands end a stream, and white light hides it. So power,
-        # brightness and a color come first, and then only the stream.
-        first = next(i for i, m in enumerate(sent) if m['cmd'] == 'razer')
-        self.assertEqual([m['cmd'] for m in sent[:first]], ["turn", "brightness", "colorwc"] * 2)
-        self.assertEqual({m['cmd'] for m in sent[first:-2]}, {"razer"})
+        self.assertEqual(packets[1][:-1].hex(), "bb000bb00103ff000000ff000000ff")
+        # Power and brightness come once, then only the stream and a status request each second.
+        self.assertEqual([m['cmd'] for m in sent[:5]], ["turn", "brightness", "razer", "status", "razer"])
+        self.assertEqual({m['cmd'] for m in sent[5:-3]}, {"razer"})
+        self.assertEqual([p[3] for p in packets], [0xb1] + [0xb0] * (len(packets) - 2) + [0xb1])
         self.assertEqual(packets[-1].hex(), "bb0001b1000b")
         self.assertTrue(all(reduce(operator.xor, p) == 0 for p in packets))
-        self.assertEqual(sent[-2:], [dict(cmd="turn", data=dict(value=0))] * 2)
+        self.assertEqual(sent[-3:], [dict(cmd="brightness", data=dict(value=70))] + [dict(cmd="turn", data=dict(value=0))] * 2)
         self.ha.assert_not_called()
 
     def test_separate_pieces(self):
         sent = self.play(stream(separate=True))
         packets = [base64.b64decode(m['data']['pt']) for m in sent if m['cmd'] == 'razer']
-        self.assertEqual(packets[2][:-1].hex(), "bb000bb00003ff000000ff000000ff")
+        self.assertEqual(packets[1][:-1].hex(), "bb000bb00003ff000000ff000000ff")
+
+    def test_stream_upkeep(self):
+        sent, clock = [], [100.0]
+        out = g.Output(LIGHT)
+        def play(level, seconds):
+            clock[0] += seconds
+            sent.clear()
+            out.send(dict(brightness_pct=level, bands=[[1, 2, 3]] * 14))
+            return [m["cmd"] if m["cmd"] != "razer" else base64.b64decode(m["data"]["pt"])[:6].hex() for m in sent]
+        with patch.object(g, 'transmit', lambda ip, raw: sent.append(json.loads(raw)['msg'])), \
+                patch.object(g.time, 'sleep'), patch.object(g.time, 'monotonic', lambda: clock[0]):
+            enable, frame = "bb0001b1010a", "bb002cb0010e"
+            self.assertEqual(play(50, 0), ["turn", "brightness", enable, "status", frame])
+            self.assertEqual(play(50, .04), [frame])
+            self.assertEqual(play(20, .04), ["brightness", frame])
+            self.assertEqual(play(20, 1), ["status", frame])
+            self.assertEqual(play(20, 40), [enable, "status", frame])
 
     @patch.object(g, 'transmit')
     @patch.object(g, 'discover', return_value={})

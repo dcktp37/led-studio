@@ -61,7 +61,8 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.click("#modal .icon")
     assert not ha.calls
     page.click("#inspector .shapeAction")
-    page.click('[data-shape="wall"]')
+    page.click('[data-shape="strip"]')
+    page.fill('#zones', '3')
     page.wait_for_selector('#outputFields')
     page.select_option('#sendMode', 'sample')
     page.fill('#pickZone', '2')
@@ -98,9 +99,9 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     assert '50%' in page.inner_text('#modal')
     page.click("#modal .icon")
     page.click('#canvasDirection')
-    page.wait_for_function("new Set([...document.querySelectorAll('#samples [data-z]')].map(e=>e.style.getPropertyValue('--zone'))).size === 3")
-    page.click('[aria-label="Rotate 90 degrees"]')
     page.wait_for_function("new Set([...document.querySelectorAll('#samples [data-z]')].map(e=>e.style.getPropertyValue('--zone'))).size === 1")
+    page.click('[aria-label="Rotate 90 degrees"]')
+    page.wait_for_function("new Set([...document.querySelectorAll('#samples [data-z]')].map(e=>e.style.getPropertyValue('--zone'))).size === 3")
     page.click("#inspector .shapeAction")
     page.select_option("#sendMode","split")
     for i in range(3):
@@ -112,7 +113,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.wait_for_selector("#saved:has-text('1 in layout')")
     page.click("#members .grip")
     page.wait_for_selector("#inspector:has-text('Separate outputs')")
-    assert page.evaluate("Math.abs(state.lights[0].path[0][1]-state.lights[0].path[1][1])<.001")
+    assert page.evaluate("Math.abs(state.lights[0].path[0][0]-state.lights[0].path[1][0])<.001")
     assert not ha.calls
     page.close()
     # A real parent and three numbered segment entities on the same device.
@@ -133,7 +134,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
     page.click('#canvasDirection')
     page.click("#inspector .shapeAction")
     assert not page.locator("#advanced").evaluate("(d)=>d.open")
-    assert page.input_value("#kind") == "wall"
+    assert page.input_value("#kind") == "strip"
     assert page.input_value("#sendMode") == "split"
     assert [page.input_value(f'[data-zone="{i}"]') for i in range(3)] == [
         "light.fixture_8_segment_%03d" % i for i in range(3)]
@@ -296,14 +297,14 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.locator("#deviceCards button:has-text('Configure')").first.click()
         assert not page.locator("#advanced").evaluate("(d)=>d.open")
         assert page.input_value("#source")==KEY
-        assert page.input_value("#kind") == "wall"
+        assert page.input_value("#kind") == "strip"
         assert page.locator("#sendMode option[value=split]").count() == 0
         page.click("#profile .primary")
         page.locator("#deviceCards button:has-text('Show in Studio')").first.click()
         page.wait_for_function("!dirty && !saving")
         page.reload()
         page.wait_for_function("typeof lanLights !== 'undefined' && lanLights.length === 1")
-        # This model shows the animation along its length, unless turned off.
+        # This model shows the animation along its length. One zone makes it one color.
         page.click("#stream")
         page.wait_for_function("running.tracks[0]?.accepted>5")
         assert page.evaluate("running.tracks[0].entity")==KEY
@@ -312,8 +313,9 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.wait_for_selector("#playStatus",state="hidden")
         page.locator("#members .grip").click()
         page.click("#inspector .shapeAction")
-        assert page.is_checked("#animateZones")
-        page.uncheck("#animateZones")
+        assert page.locator("#outputFields").is_hidden()
+        page.click("#advanced summary")
+        page.click('[data-shape="point"]')
         page.click("#profile .primary")
         send.reset_mock()
         page.click("#stream")
@@ -374,7 +376,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         assert "Side fixture" in page.inner_text("#deviceCards")
         assert "Front fixture" not in page.inner_text("#other")
         assert page.locator(".scanRow .power").all_text_contents()==["On at scan","Off at scan","Power unknown","Power unknown"]
-        assert page.locator(".scanRow .mapView").evaluate_all("els=>els.map(e=>e.dataset.kind)")==["strip","wall","tv4","strip"]
+        assert page.locator(".scanRow .mapView").evaluate_all("els=>els.map(e=>e.dataset.kind)")==["strip"]*4
         # A second H7075 joins and leaves while HA keeps reporting it on.
         front=s.govee.parse_reply(s.govee.packet("scan",sku="H7075",ip="10.0.0.5",device="123456780005"),"10.0.0.5")[1]
         scanned[front["entity"]]=front
@@ -392,7 +394,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
             page.set_viewport_size({"width":width, "height":844})
             assert page.locator(".scanRow").evaluate_all("rows=>rows.every(r=>r.scrollWidth<=r.clientWidth+1)")
         strip_card=page.locator('#deviceCards article').filter(has_text="Test strip")
-        assert '16 zones' in strip_card.inner_text()
+        assert '10 zones' in strip_card.inner_text()
         strip_row=page.locator(".scanRow").filter(has_text="H61E0")
         strip_row.locator(".lanTest").click()
         send.assert_not_called()
@@ -417,7 +419,7 @@ with TemporaryDirectory() as root, patch.object(s, "INGRESS", "127.0.0.1"), patc
         page.click("nav button:text('Devices')")
         page.locator(".scanRow").filter(has_text="H6167").locator(".mapView").click()
         page.wait_for_selector("#saved:has-text('4 in layout')")
-        assert page.evaluate("state.lights.at(-1).kind==='tv4'")
+        assert page.evaluate("isFrame(state.lights.at(-1).path)")
         assert not ha.calls
         send.assert_not_called()
         # One light left the network. The rest of the room still plays.
