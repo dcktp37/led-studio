@@ -205,9 +205,13 @@ class Output:
         """Return to a status from discovery. It may be partial or empty."""
         self.close()
         self.reset()
+        off = status.get("on") is False
+        if off and status.get("brightness"):
+            # While it is still on. Afterwards this could turn it on again.
+            transmit(self.ip, packet("brightness", value=status["brightness"]))
         for _ in range(2):
             time.sleep(.1)
-            if status.get("on") is False:
+            if off:
                 transmit(self.ip, packet("turn", value=0))
                 continue
             if status.get("brightness"):

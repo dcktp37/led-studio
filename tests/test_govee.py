@@ -181,17 +181,17 @@ class LocalTest(unittest.TestCase):
         self.ha.assert_not_called()
 
     def test_zones_and_release(self):
-        sent = self.play(stream(), status=dict(on=False, color=[1, 1, 1]))
+        sent = self.play(stream(), status=dict(on=False, brightness=70, color=[1, 1, 1]))
         packets = [base64.b64decode(m['data']['pt']) for m in sent if m['cmd'] == 'razer']
         self.assertEqual(packets[0].hex(), "bb0001b1010a")
         self.assertEqual(packets[1][:-1].hex(), "bb000bb00103ff000000ff000000ff")
         # Power and brightness come once, then only the stream and a status request each second.
         self.assertEqual([m['cmd'] for m in sent[:5]], ["turn", "brightness", "razer", "status", "razer"])
-        self.assertEqual({m['cmd'] for m in sent[5:-2]}, {"razer"})
+        self.assertEqual({m['cmd'] for m in sent[5:-3]}, {"razer"})
         self.assertEqual([p[3] for p in packets], [0xb1] + [0xb0] * (len(packets) - 2) + [0xb1])
         self.assertEqual(packets[-1].hex(), "bb0001b1000b")
         self.assertTrue(all(reduce(operator.xor, p) == 0 for p in packets))
-        self.assertEqual(sent[-2:], [dict(cmd="turn", data=dict(value=0))] * 2)
+        self.assertEqual(sent[-3:], [dict(cmd="brightness", data=dict(value=70))] + [dict(cmd="turn", data=dict(value=0))] * 2)
         self.ha.assert_not_called()
 
     def test_separate_pieces(self):
