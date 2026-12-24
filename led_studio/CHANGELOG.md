@@ -2,6 +2,7 @@
 
 - Fix Govee LAN lights that stayed on one color while an animation played along their length. The app sent some models more colors than they accept, so they ignored all of them. 24 models now get fewer.
 - Animate nine more models along their length: H6072, H61F2, H7058, H70C5, H70C7, H70C9, H8057, H80C4 and H80C5.
+- Apply library changes to saved rooms and effects. **After updating, open LED Studio once** and wait for the scan. Until then, saved designs play with their old colors. For an unsaved design that is playing, choose **Update lights**.
 - Restore the brightness of a Govee LAN light that was off before it played.
 - Start these lights with fewer commands, the way SignalRGB does.
 - Remove the **Animate along the light** switch and the choice of one color for Govee LAN lights. Size and position on the canvas decide now. Stretch a light for many colors or shrink it to one spot for a single color.

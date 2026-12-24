@@ -145,12 +145,13 @@ async function storeItem(item,name){
 }
 
 // The app plays saved designs by itself, so it needs its own sampled copy.
-// A fingerprint tells when a design, a device profile or a light has changed.
+// A fingerprint tells when a design, a device profile, a light or its entry in
+// the light library has changed.
 const PLAN_VERSION=2
 function fingerprint(item){
   const lights=item.state.lights.map(l=>[data[l.id].mode,profiles[l.id],linkKeys(l).map(key=>{
     const d=lookup(key)
-    return [key,d?.mode,d?.source,d?.transition,d?.minK,d?.maxK]
+    return [key,d?.mode,d?.source,d?.transition,d?.minK,d?.maxK,streamCount(l.id,key),separate(l.id,key)]
   })])
   const text=JSON.stringify([PLAN_VERSION,item.name,kindOf(item),item.state,lights])
   let a=0xdeadbeef,b=0x41c6ce57

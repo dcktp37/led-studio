@@ -159,6 +159,20 @@ async function effects(){
   await app.run('syncItems()')
   assert.equal(items.length,before+1)
   assert.deepEqual(plain(items.at(-1).plan.targets.map(t=>[t.entity,t.alias])),[['govee.test','light.desk']])
+  // An update can correct the library. Saved designs must not keep the old colors.
+  app.run("lanLights[0].model='H6076';Object.assign(profiles[state.lights[0].id],{kind:'strip',zones:14})")
+  await app.run('syncItems()')
+  assert.equal(items.at(-1).plan.targets[0].zones,14)
+  app.run('fixtureLibrary.H6076.stream=12')
+  await app.run('syncItems()')
+  assert.equal(items.at(-1).plan.targets[0].zones,12)
+  app.run('fixtureLibrary.H6076.separate=true')
+  await app.run('syncItems()')
+  assert.equal(items.at(-1).plan.targets[0].separate,true)
+  const settled=items.length
+  await app.run('syncItems()')
+  assert.equal(items.length,settled)
+  app.run("Object.assign(profiles[state.lights[0].id],{kind:'point',zones:1})")
   app.run("delete profiles[state.lights[0].id].lan;lanLights=[]")
   await app.run('syncItems()')
   // Turning on, then deleting, clears it from the player as well.
