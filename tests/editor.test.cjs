@@ -415,7 +415,7 @@ async function effects(){
   assert.equal(app.run('lamp.frames.every(f=>f.length===14)'),true)
   assert.equal(app.run("new Set(lamp.frames[0].map(c=>c.join())).size>8"),true)
   assert.equal(app.run("model('H6076','strip',5).zones"),5)
-  assert.equal(app.run("model('H7075','strip',10).zones"),3)
+  assert.equal(app.run("model('H7075','strip',10).zones"),10)
   // Where a light sits decides whether its colors differ, so there is no switch.
   const spread=place=>app.run(`(()=>{
     lanLights=[{entity:p.lan,name:'Direct',model:'H6076',mode:'rgb',available:true}]
@@ -446,7 +446,7 @@ async function effects(){
   assert.ok(Object.keys(library).length>300)
   assert.equal(Object.values(library).filter(spec=>spec.stream).length,57)
   assert.equal(Object.keys(library).filter(sku=>library[sku].separate).sort().join(' '),
-    'H6046 H6047 H6056 H6061 H6065 H6066 H6067 H7057 H7058 H7075 H70BC H70C4 H70C5 H70C7 H70C9 H8057 H80C4 H80C5')
+    'H6046 H6047 H6056 H6061 H6065 H6066 H6067 H7057 H7058 H70BC H70C4 H70C5 H70C7 H70C9 H8057 H80C4 H80C5')
   // Lights can ignore packets with more colors than Govee's own apps use.
   for(const [sku,count] of Object.entries({H6046:6,H6056:6,H6061:10,H6076:14,H6167:12,H619A:10,H61A2:15,H61E0:10,H7057:4})){
     assert.ok(library[sku].stream<=count,sku)
@@ -513,13 +513,13 @@ async function effects(){
   `)
   assert.equal(app.run('placed.kind'),'strip')
   assert.equal(app.run('placed.path[0][0]===placed.path[1][0]&&placed.path[0][1]>placed.path[1][1]'),true)
-  assert.equal(app.run('placed.zones'),3)
+  assert.equal(app.run('placed.zones'),10)
   assert.equal(app.run('dist(center(placed.path),original)<1e-8'),true)
   assert.equal(app.run('routed(placed.id)'),'light.wall')
   assert.equal(app.run('fixtureList().length'),5)
   app.run("updateLayout(fixtureList().filter(d=>d.entity!==bindings[placed.id]).map(device=>({device,checked:true})))")
   assert.equal(app.run("state.lights.map(l=>l.kind).join()"),'strip,strip,strip,strip,strip')
-  assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'3,3,1,10,10')
+  assert.equal(app.run("state.lights.map(l=>l.zones).join()"),'10,10,1,10,10')
   assert.equal(app.run("state.lights.map(l=>l.path.length).join()"),'2,2,2,2,5')
   assert.equal(app.run("outputLinks().links.map(t=>t.entity).join()"),'light.wall,govee.side,govee.roof,govee.strip,govee.tv')
   app.run(`

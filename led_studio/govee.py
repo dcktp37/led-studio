@@ -160,6 +160,7 @@ class Output:
         self.level = None
         self.repeats = 0
         self.refresh = 0
+        self.gap = 1
         self.poll = 0
 
     def send(self, params):
@@ -178,20 +179,24 @@ class Output:
         self.color(params["rgb_color"])
 
     def stream(self, level, colors, separate=False):
-        """The same startup and polling as SignalRGB, plus the brightness."""
+        """The same startup and polling as SignalRGB, plus the brightness and repeats."""
         if not self.armed:
-            transmit(self.ip, packet("turn", value=1))
-            time.sleep(.05)
-            transmit(self.ip, packet("brightness", value=level))
-            time.sleep(.25)
+            self.gap = 1
+            for _ in range(2):  # UDP can lose a packet. Later, this would end the stream.
+                transmit(self.ip, packet("turn", value=1))
+                time.sleep(.05)
+                transmit(self.ip, packet("brightness", value=level))
+                time.sleep(.25)
         elif level != self.level:
             transmit(self.ip, packet("brightness", value=level))
         self.level, self.repeats = level, 0
         now = time.monotonic()
         if not self.armed or now >= self.refresh:
-            # Again now and then, for a light that lost power or missed the packet.
+            # Without this packet a light ignores the colors. Repeat it soon in case
+            # it got lost, then now and then for a light that lost power.
             transmit(self.ip, dream(0xb1, b"\x01"))
-            self.armed, self.refresh = True, now + 40
+            self.armed, self.refresh = True, now + self.gap
+            self.gap = min(self.gap * 2, 40)
             time.sleep(.05)
         if now >= self.poll:
             transmit(self.ip, packet("status"))

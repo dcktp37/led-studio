@@ -40,10 +40,11 @@ function layoutOf(name){
 //   beads     Draw one dot per zone, for lights with separate bulbs.
 //   separate  Give each color its own segment instead of blending them, for lights
 //             made of pieces. From the gradient default in govee-toolkit. H7075 is
-//             not there. Govee says that it shows three colors.
+//             not there. A real one moved smoothly with 10 blended colors and
+//             jumped with three separate ones.
 const goveeDetails={
   // Lamps and wall lights
-  H7075:{title:'Outdoor wall light',layout:'upright',stream:3,separate:true},
+  H7075:{title:'Outdoor wall light',layout:'upright',stream:10},
   H6022:{layout:'upright'},
   H6072:{stream:10},
   H6076:{stream:14},

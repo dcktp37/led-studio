@@ -1,3 +1,8 @@
+## 0.4.0-alpha.8
+
+- Send H7075 wall lights 10 blended colors instead of three separate ones. On a real one, an animation now moves smoothly instead of jumping. **After updating, open LED Studio once** and wait for the scan, so that saved designs change too.
+- Govee LAN lights with a weak Wi-Fi connection start more reliably. A lost command could leave a light off, or without colors for up to 40 seconds. The app now repeats the start commands.
+
 ## 0.4.0-alpha.7
 
 - Fix Govee LAN lights that stayed on one color while an animation played along their length. The app sent some models more colors than they accept, so they ignored all of them. 24 models now get fewer.

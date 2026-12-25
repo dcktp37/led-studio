@@ -185,9 +185,9 @@ class LocalTest(unittest.TestCase):
         packets = [base64.b64decode(m['data']['pt']) for m in sent if m['cmd'] == 'razer']
         self.assertEqual(packets[0].hex(), "bb0001b1010a")
         self.assertEqual(packets[1][:-1].hex(), "bb000bb00103ff000000ff000000ff")
-        # Power and brightness come once, then only the stream and a status request each second.
-        self.assertEqual([m['cmd'] for m in sent[:5]], ["turn", "brightness", "razer", "status", "razer"])
-        self.assertEqual({m['cmd'] for m in sent[5:-3]}, {"razer"})
+        # Power and brightness come first, then only the stream and a status request each second.
+        self.assertEqual([m['cmd'] for m in sent[:7]], ["turn", "brightness"] * 2 + ["razer", "status", "razer"])
+        self.assertEqual({m['cmd'] for m in sent[7:-3]}, {"razer"})
         self.assertEqual([p[3] for p in packets], [0xb1] + [0xb0] * (len(packets) - 2) + [0xb1])
         self.assertEqual(packets[-1].hex(), "bb0001b1000b")
         self.assertTrue(all(reduce(operator.xor, p) == 0 for p in packets))
@@ -210,11 +210,16 @@ class LocalTest(unittest.TestCase):
         with patch.object(g, 'transmit', lambda ip, raw: sent.append(json.loads(raw)['msg'])), \
                 patch.object(g.time, 'sleep'), patch.object(g.time, 'monotonic', lambda: clock[0]):
             enable, frame = "bb0001b1010a", "bb002cb0010e"
-            self.assertEqual(play(50, 0), ["turn", "brightness", enable, "status", frame])
+            self.assertEqual(play(50, 0), ["turn", "brightness"] * 2 + [enable, "status", frame])
             self.assertEqual(play(50, .04), [frame])
             self.assertEqual(play(20, .04), ["brightness", frame])
+            # A lost packet must not leave the light without colors for long.
+            enabled = [t for t in range(1, 151) if enable in play(20, 1)]
+            self.assertEqual(enabled, [1, 3, 7, 15, 31, 63, 103, 143])
             self.assertEqual(play(20, 1), ["status", frame])
-            self.assertEqual(play(20, 40), [enable, "status", frame])
+            out.close()
+            self.assertEqual(play(20, 1), ["turn", "brightness"] * 2 + [enable, "status", frame])
+            self.assertEqual(play(20, 1), [enable, "status", frame])
 
     @patch.object(g, 'transmit')
     @patch.object(g, 'discover', return_value={})
