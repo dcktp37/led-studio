@@ -263,7 +263,7 @@ function renderPlayback(){
   const rows=active.map((run,i)=>
     '<div class="playRow"><button class="playing" onclick="showPlayback()"><span><b>'+esc(run.name)+'</b> · '+esc(runSummary(run))+'</span></button>'+
     '<button class="danger" onclick="stopPlayback(running.active['+i+'].id)">Stop</button></div>').join('')+
-    (restoring.length?'<div class="playRow"><button class="playing waiting" onclick="showPlayback()">Putting '+plural(restoring.length,'light')+' back…</button></div>':'')
+    (restoring.length?'<div class="playRow"><button class="playing waiting" onclick="showPlayback()">Stopping '+plural(restoring.length,'light')+'…</button></div>':'')
   if(box.shown!==rows)box.innerHTML=box.shown=rows
   for(const button of document.querySelectorAll('.lanTest')){
     const lan=lanLights[+button.dataset.index]
@@ -289,7 +289,7 @@ function runSummary(run){
 }
 function playbackSummary(){
   if(!running.tracks.length)return 'Nothing is playing.'
-  const states={starting:'Starting',playing:'Playing',retrying:'Not responding, trying again',restoring:'Putting back'}
+  const states={starting:'Starting',playing:'Playing',retrying:'Not responding, trying again',restoring:'Stopping'}
   return running.tracks.map(t=>{
     const name=running.active.find(run=>run.id===t.item)?.name
     return routeName(t.entity)+' · '+t.route+'\n'+states[t.state]+(name&&t.state==='playing'?' · '+name:'')+(t.last_error?' · '+t.last_error:'')+'\n'+

@@ -15,7 +15,7 @@ Room plays one animation across all of your lights.
 
 While a room plays, it controls every light in it. If something else changes one of those lights, the room sends its color again. To leave a light out, turn it off in the **Lights** list before you play. Changes you make in the editor reach the lights when you choose **Update lights** or **Save**. One room plays at a time, so starting another one replaces it.
 
-When you stop, each light goes back to what it was doing before: its color and brightness, off, or its own light effect.
+When you stop a room, each light goes back to what it was doing before: its color and brightness, off, or its own light effect.
 
 ## Light effects
 
@@ -28,7 +28,7 @@ A light effect belongs to one light.
 
 You can have effects on for several lights at once. Each light has one effect at a time, so turning on another one replaces it. If a room uses the light, the effect waits and continues when the room stops.
 
-When you turn an effect off, the light goes back to what it was doing before. If you change the light yourself, the effect stops and the light keeps your change. Noticing your changes requires the integration.
+Turning an effect off turns the light off. If you change the light yourself, the effect stops and the light keeps your change. Noticing your changes requires the integration.
 
 ## Use it in Home Assistant
 
@@ -56,7 +56,7 @@ type: custom:led-studio-card
 ### What stops an effect
 
 - A command to the light from a dashboard, voice, a scene or an automation. This includes commands to a group, area or label that contains the light. Adaptive Lighting and similar automations count too, so exclude lights that run effects.
-- Turning the light off at the light itself or in its own app, once Home Assistant sees it. A color change made in another app is not noticed, and the effect paints over it.
+- Turning the light off at the light itself or in its own app, once Home Assistant sees it. Cloud integrations can take a minute or more. The first 15 seconds of an effect do not count, or 60 for a cloud or Govee LAN light. A color change made in another app is not noticed, and the effect paints over it.
 
 ## Updating from 0.3 or earlier
 
@@ -146,7 +146,7 @@ H6046, H6047, H6048, H6056, H6061, H6062, H6065, H6066, H6067, H606A, H6072, H60
 
 Other Govee models start with one color, because no source says that they accept several over LAN. Zigbee lights always show one color at a time.
 
-Names come from the list that Govee publishes, from homebridge-govee and from the library behind Zigbee2MQTT. Color counts come from Govee's own apps, as collected by govee-toolkit, and from the device list of SignalRGB. If they disagree, LED Studio uses the lower number, because a light can ignore a packet with too many colors. Lights made of separate pieces, such as light bars, panels and string lights, show each color with a clear edge. On the others the light blends its colors. Listed models never get more than their number, even if you set more zones. Other models never get more than 10. H6076 was confirmed on a real lamp. Most others have not been yet. H7057 and H70C4 were tested by the author of govee-toolkit. Panels, curtains and pairs of light bars are strips in the order of their colors. Bend them to match your installation. Ceiling lights, projectors and sets of spotlights are points.
+Names come from the list that Govee publishes, from homebridge-govee and from the library behind Zigbee2MQTT. Color counts come from Govee's own apps, as collected by govee-toolkit, and from the device list of SignalRGB. If they disagree, LED Studio uses the lower number, because a light can ignore a packet with too many colors. Lights made of separate pieces, such as light bars, panels and string lights, show each color with a clear edge. On the others the light blends its colors. Listed models never get more than their number, even if you set more zones. Other models never get more than 10. H6076, H61E0 and H7075 were confirmed on real lights. Most others have not been yet. H7057 and H70C4 were tested by the author of govee-toolkit. Panels, curtains and pairs of light bars are strips in the order of their colors. Bend them to match your installation. Ceiling lights, projectors and sets of spotlights are points.
 
 These are editable sampling defaults. They do not measure the installed LEDs or prove independent hardware control. Actual compatible segment entities take precedence on the Home Assistant route. If the integration omits model information or the template API is restricted, choose the shape manually.
 

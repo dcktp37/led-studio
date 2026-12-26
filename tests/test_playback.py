@@ -49,6 +49,9 @@ class Base(unittest.TestCase):
     def color(self, name):
         return self.light(name)["attributes"].get("rgb_color")
 
+    def on(self, name):
+        return self.light(name)["state"] == "on"
+
     def sent(self, name):
         return [data for _, data in self.ha.calls if data["entity_id"] == "light." + name]
 
@@ -117,7 +120,7 @@ class PlayTest(Base):
         self.wait(lambda: self.color("a") == GREEN and self.color("b") == [1, 2, 3])
         self.stop("glow")
         self.idle()
-        self.assertEqual(self.color("a"), [1, 2, 3])
+        self.assertEqual((self.on("a"), self.on("b")), (False, True))
 
     def test_effect_can_be_turned_off_or_on_during_a_room(self):
         self.start("glow", fixed("a", GREEN), kind="effect")
@@ -132,7 +135,17 @@ class PlayTest(Base):
         self.wait(lambda: self.color("a") == GREEN)
         self.stop("glow")
         self.idle()
-        self.assertEqual(self.color("a"), [1, 2, 3])
+        self.assertFalse(self.on("a"))
+
+    def test_effect_turned_off_during_a_room_stays_off(self):
+        self.start("glow", fixed("a", GREEN), kind="effect")
+        self.wait(lambda: self.color("a") == GREEN)
+        self.start("room", fixed("a"))
+        self.wait(lambda: self.color("a") == RED)
+        self.stop("glow")
+        self.stop("room")
+        self.idle()
+        self.assertFalse(self.on("a"))
 
     def test_replacing(self):
         self.start("one", fixed("a"), fixed("b"))
@@ -162,7 +175,7 @@ class PlayTest(Base):
                          [dict(id="glow", name="glow", kind="effect", lights=["light.a"], on=False)])
         self.assertEqual(self.app.items(dict(remove=True, id="glow"))["items"], {})
         self.idle()
-        self.assertEqual(self.color("a"), [1, 2, 3])
+        self.assertFalse(self.on("a"))
 
     def test_validation(self):
         good = design("x", fixed("a"))
@@ -199,7 +212,7 @@ class OutsideTest(Base):
         self.outside("a")
         self.idle()
         self.assertFalse(self.active())
-        self.assertEqual((self.color("a"), self.color("b")), (GREEN, [1, 2, 3]))
+        self.assertEqual((self.color("a"), self.on("a"), self.on("b")), (GREEN, True, False))
 
     def test_lights_that_change_together(self):
         self.start("glow", fixed("a"), fixed("b"), kind="effect")
@@ -207,6 +220,7 @@ class OutsideTest(Base):
         self.outside("b", "a")
         self.idle()
         self.assertEqual((self.color("a"), self.color("b")), (RED, RED))
+        self.assertTrue(self.on("a") and self.on("b"))
 
     def test_change_before_the_effect_was_turned_on_again(self):
         self.start("glow", fixed("a"), kind="effect")
@@ -235,6 +249,7 @@ class OutsideTest(Base):
         self.outside("a")
         self.idle()
         self.assertEqual(self.color("a"), RED)
+        self.assertFalse([path for path, _ in self.ha.calls if path.endswith("turn_off")])
 
 
 class RecoveryTest(Base):
@@ -270,7 +285,7 @@ class RecoveryTest(Base):
         self.stop("glow")
         self.stop("draft-room")
         self.idle()
-        self.assertEqual((self.color("a"), self.color("b")), ([1, 2, 3], [1, 2, 3]))
+        self.assertEqual((self.color("a"), self.on("b")), ([1, 2, 3], False))
 
     def test_restart_finishes_a_restore(self):
         self.start("room", fixed("a"))
@@ -396,7 +411,7 @@ class LinkTest(Base):
         self.ha.ask(id="glow", on=False)
         self.wait(lambda: self.reported() == {"glow": False})
         self.idle()
-        self.assertEqual(self.color("a"), [1, 2, 3])
+        self.assertFalse(self.on("a"))
 
     def test_outside_change_wins_from_the_next_frame(self):
         self.app.playback(dict(action="start", id="glow"))
@@ -416,7 +431,7 @@ class LinkTest(Base):
         self.assertIsNone(self.app.link.companion)
         self.stop("glow")
         self.idle()
-        self.assertEqual(self.color("a"), [1, 2, 3])
+        self.assertFalse(self.on("a"))
 
     def test_shutdown_reports_not_ready(self):
         self.app.close()

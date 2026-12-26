@@ -53,7 +53,9 @@ class Hub:
             self.session, self.rev, self.ready = body["session"], body["rev"], body["ready"]
             self.items = {item["id"]: item for item in body["items"]}
             now = time.monotonic()
-            self.lights = {entity: dict(light, since=self.lights.get(entity, {}).get("since", now))
+            old = self.lights
+            self.lights = {entity: dict(light, since=old[entity]["since"] if entity in old and
+                                        old[entity]["run"] == light["run"] else now)
                            for entity, light in body["lights"].items()} if self.ready else {}
         if self.expiry:
             self.expiry()
@@ -171,7 +173,7 @@ class Hub:
         # For a few seconds after each of our commands, Home Assistant gives any
         # change the context of that command. Only ours to turn off are certain.
         if (light and old and new and old.state == "on" and new.state == "off"
-                and event.context.id not in self.off_contexts and light["key"] == new.entity_id
+                and event.context.id not in self.off_contexts
                 and time.monotonic() - light["since"] > light["grace"]):
             self.outside(new.entity_id)
 
