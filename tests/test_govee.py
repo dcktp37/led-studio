@@ -129,6 +129,14 @@ class LocalTest(unittest.TestCase):
         self.assertEqual([d["ip"] for d in g.discover().values()], [ips[0], ips[2], ips[3]])
 
     @patch.object(g.socket, 'socket')
+    def test_lost_status_is_asked_for_again(self, mock_socket):
+        sock = mock_socket.return_value.__enter__.return_value
+        scan, status = (SCAN, (IP, 4002)), (g.packet("devStatus", onOff=0), (IP, 4002))
+        sock.recvfrom.side_effect = [scan, TimeoutError, scan, status, TimeoutError]
+        self.assertEqual(g.discover()[KEY]["status"], dict(on=False))
+        self.assertEqual([c.args[1][0] for c in sock.sendto.call_args_list], [g.GROUP, IP, g.GROUP, IP])
+
+    @patch.object(g.socket, 'socket')
     def test_multicast_and_status(self, mock_socket):
         sock = mock_socket.return_value.__enter__.return_value
         other = "10.0.0.3"

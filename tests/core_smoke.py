@@ -221,7 +221,7 @@ async def smoke(root):
     await service("switch", "turn_off", entity_id=den)
     await wait(lambda: color(A) == GREEN and color(B) == [14, 56, 70])
     await service("switch", "turn_off", entity_id=shine)
-    await wait(lambda: color(A) == [14, 56, 70])
+    await wait(lambda: not bulbs[A].is_on)
     assert switches() == {"Shine": "off", "Den": "off"}
 
     # Anything else that changes the light stops an effect, and wins.
@@ -247,7 +247,7 @@ async def smoke(root):
             if key in touched:
                 assert (bulb.is_on, bulb.color_mode, bulb.rgb_color) == kept[key], (name, data, key)
             else:
-                assert bulb.is_on and color(key) == [14, 56, 70], (name, data, key)
+                assert not bulb.is_on, (name, data, key)
         await wait(lambda: not hass.data["led_studio"].commands and switches()["Both"] == "off")
 
     # Turned off at the wall. Just after the start this may only be an old report.
@@ -259,7 +259,38 @@ async def smoke(root):
     bulbs[A]._attr_is_on = False
     bulbs[A].async_write_ha_state()
     await wait(lambda: not app.player.status()["tracks"])
-    assert not bulbs[A].is_on and color(C) == [14, 56, 70]
+    assert not bulbs[A].is_on and not bulbs[C].is_on
+
+    # The same for a light that is driven over LAN, as reported by its other integration.
+    key, sent = "govee.0123456789abcdef", []
+    app.lan.devices = {key: dict(entity=key, lanId="1", ip="10.0.0.2", model="H7075", name="Wall", mode="rgb",
+                                  status=dict(on=True, color=[255, 200, 150]))}
+    app.lan.last = float("inf")
+    with patch.object(server.govee, "transmit", lambda ip, raw: sent.append(json.loads(raw)["msg"])):
+        await service("light", "turn_on", entity_id=A)
+        await play(design("lan", "Lan", "effect", dict(moving(key), alias=A)))
+        await wait(lambda: hub.lights.get(A, {}).get("key") == key and len(sent) > 5)
+        for age, ends in [(30, False), (60, True)]:
+            hub.lights[A]["since"] = time.monotonic() - age - 1
+            for on in (True, False):
+                bulbs[A]._attr_is_on = on
+                bulbs[A].async_write_ha_state()
+            if ends:
+                await wait(lambda: not app.player.status()["tracks"])
+            else:
+                await asyncio.sleep(.2)
+                assert active() == ["lan"]
+        # The app must not light it again.
+        assert not app.player.baselines
+        assert sent[-1]["cmd"] == "colorwc" and sent[-1]["data"]["color"]["b"] == 200, sent[-1]
+        # Turned off in LED Studio, it does not go back to white.
+        await play(design("lan", "Lan", "effect", dict(moving(key), alias=A)))
+        await wait(lambda: app.player.baselines and len(sent) > 5)
+        sent.clear()
+        await stop("lan")
+        assert sent[-1] == dict(cmd="turn", data=dict(value=0)), sent[-1]
+        assert not any(m["data"].get("color") == dict(r=255, g=200, b=150) for m in sent)
+    app.lan.devices = {}
 
     # Both sides restart while something is on.
     await service("light", "turn_on", entity_id=[A, C], rgb_color=[14, 56, 70])
@@ -278,7 +309,7 @@ async def smoke(root):
     await open_app()
     await wait(lambda: switches()["Both"] == "on")
     await service("switch", "turn_off", entity_id="switch.led_studio_both")
-    await wait(lambda: color(A) == color(C) == [14, 56, 70])
+    await wait(lambda: not bulbs[A].is_on and not bulbs[C].is_on)
 
     # A crash is noticed after a while.
     hub.expired(None)
@@ -288,6 +319,7 @@ async def smoke(root):
     assert not registry.async_get("switch.led_studio_both")
 
     # Removing the integration leaves the app playing on its own.
+    await service("light", "turn_on", entity_id=A, rgb_color=[14, 56, 70])
     await play(design("draft", "Draft", "room", moving(A)))
     await wait(lambda: color(A)[2] == 200)
     await hass.config_entries.async_remove(entry.entry_id)

@@ -15,7 +15,7 @@ Room plays one animation across all of your lights.
 
 While a room plays, it controls every light in it. If something else changes one of those lights, the room sends its color again. To leave a light out, turn it off in the **Lights** list before you play. Changes you make in the editor reach the lights when you choose **Update lights** or **Save**. One room plays at a time, so starting another one replaces it.
 
-When you stop, each light goes back to what it was doing before: its color and brightness, off, or its own light effect.
+When you stop a room, each light goes back to what it was doing before: its color and brightness, off, or its own light effect.
 
 ## Light effects
 
@@ -28,7 +28,7 @@ A light effect belongs to one light.
 
 You can have effects on for several lights at once. Each light has one effect at a time, so turning on another one replaces it. If a room uses the light, the effect waits and continues when the room stops.
 
-When you turn an effect off, the light goes back to what it was doing before. If you change the light yourself, the effect stops and the light keeps your change. Noticing your changes requires the integration.
+Turning an effect off turns the light off. If you change the light yourself, the effect stops and the light keeps your change. Noticing your changes requires the integration.
 
 ## Use it in Home Assistant
 
@@ -56,7 +56,7 @@ type: custom:led-studio-card
 ### What stops an effect
 
 - A command to the light from a dashboard, voice, a scene or an automation. This includes commands to a group, area or label that contains the light. Adaptive Lighting and similar automations count too, so exclude lights that run effects.
-- Turning the light off at the light itself or in its own app, once Home Assistant sees it. A color change made in another app is not noticed, and the effect paints over it.
+- Turning the light off at the light itself or in its own app, once Home Assistant sees it. Cloud integrations can take a minute or more. The first 15 seconds of an effect do not count, or 60 for a cloud or Govee LAN light. A color change made in another app is not noticed, and the effect paints over it.
 
 ## Updating from 0.3 or earlier
 

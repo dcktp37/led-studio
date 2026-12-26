@@ -113,7 +113,8 @@ def discover():
                 kind, value = reply
                 if kind == "status" and source in found:
                     statuses[source] = value
-                elif kind == "scan" and len(found) < 128 and source not in found:
+                elif kind == "scan" and source not in statuses and (source in found or len(found) < 128):
+                    # A light answers both scans. Ask again if its status got lost.
                     found[source] = value
                     sock.sendto(packet("devStatus"), (source, 4003))
         devices = {}

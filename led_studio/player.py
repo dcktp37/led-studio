@@ -1,7 +1,8 @@
-"""Plays saved rooms and light effects, and puts every light back afterward.
+"""Plays saved rooms and light effects.
 
 At most one room plays at a time, next to any number of light effects. A light
-follows the room if the room includes it, and otherwise its own effect. One
+follows the room if the room includes it, and otherwise its own effect. After a
+room, each light goes back to what it was doing. After an effect it is off. One
 worker thread per light makes every call for that light, so commands and the
 final restore can never overlap.
 """
@@ -220,6 +221,7 @@ class Player:
         self.rev = 0  # Increases whenever the companion needs to know something.
         self.playing = {}  # id -> Run
         self.owned = {}  # light -> (Run, track, interval)
+        self.lit = set()  # Lights with an effect, even while a room covers it.
         self.workers, self.rows, self.pokes = {}, {}, set()
         self.recent = {}  # light -> (time, state) of the last restore
         with self.db() as db:
@@ -333,6 +335,13 @@ class Player:
                 event(logging.INFO, "stopped", id=key, entity=light, reason="light changed")
             self._end(ended)
 
+    def _turn_off(self, lights):
+        """An effect works like a switch, so its lights are off after it."""
+        with self.db() as db:
+            for key in lights & self.baselines.keys():
+                self.baselines[key] = dict(self.baselines[key], on=False)
+                db.execute("UPDATE baselines SET state=? WHERE entity=?", (json.dumps(self.baselines[key]), key))
+
     def _forget(self, light):
         if self.baselines.pop(light, None) is not None:
             with self.db() as db:
@@ -368,6 +377,9 @@ class Player:
                 return 5
             return CLOUD_INTERVAL if "cloud" in track else shared
         self.owned = {k: (run, track, interval(k, track)) for k, (run, track) in owned.items()}
+        lit = {key for run in self.playing.values() if run.kind == "effect" for key in run.tracks}
+        self._turn_off(self.lit - lit)
+        self.lit = lit
         needed = {*self.owned, *self.baselines} if self.enabled and not self.closing else set()
         for key in needed - self.workers.keys():
             self.rows[key] = dict(entity=key, state="starting", accepted=0, failed=0, latency_ms=None,
@@ -525,8 +537,9 @@ class Player:
             for key, (run, track, _) in self.owned.items():
                 if name := home_light(track):
                     # A light that was just turned on may still report that it is off.
+                    # A direct light can have a cloud integration in Home Assistant.
                     lights[name] = dict(key=key, kind=run.kind, run=run.start,
-                                        grace=60 if "cloud" in track else 15)
+                                        grace=60 if "cloud" in track or local_key(key) else 15)
             return dict(rev=self.rev, items=items, lights=lights)
 
     def close(self, timeout=2):
